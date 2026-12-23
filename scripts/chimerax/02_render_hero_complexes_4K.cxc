@@ -1,0 +1,72 @@
+# ==============================================================================
+# ChimeraX Script 02: 4K Publication Hero Renders (Rank #1 RFD & Rank #3 BindCraft)
+# Outputs transparent 2400x1800 PNGs with interface H-bonds & hotspot highlights
+# ==============================================================================
+
+# --- Render 1: #1 Overall Lead (rfd_bb49_seq1, RFdiffusion) ---
+close all
+windowsize 1200 900
+set bgColor white
+open ../structures/rfd_bb49_seq1.pdb
+
+lighting soft
+lighting shadows true
+lighting multishadow 64
+graphics silhouettes true width 1.2 color #0f172a
+
+hide atoms
+cartoon
+color /A #cbd5e1 target c
+surface /A
+color /A #e2e8f0 target s
+transparency /A 32 target s
+
+# Highlight hotspots & Cys40-Cys114 disulfide
+show /A:54,56,115 atoms
+style /A:54,56,115 stick
+color /A:54,56,115 #ef4444 target as
+transparency /A:54,56,115 10 target s
+show /A:40,114 atoms
+color /A:40,114 #f59e0b target a
+
+# Binder ribbon & interface H-bonds
+cartoon style /B width 2.2 thick 0.50
+rainbow /B palette #0284c7:#0072B2:#009E73 target c
+hbonds /A restrict /B reveal true color #f59e0b dashes 6 radius 0.08
+
+view
+turn y -22
+turn x 10
+zoom 1.08
+save ../hero_rank1_rfd_bb49_seq1_4K.png width 2400 height 1800 supersample 4 transparentBackground true
+
+# --- Render 2: #3 Overall / #1 BindCraft Lead (bc_PDL1_4zqk_l61_s608649_mpnn1) ---
+close all
+open ../structures/bc_PDL1_4zqk_l61_s608649_mpnn1.pdb
+
+lighting soft
+lighting shadows true
+lighting multishadow 64
+graphics silhouettes true width 1.2 color #0f172a
+
+hide atoms
+cartoon
+color /A #cbd5e1 target c
+surface /A
+color /A #e2e8f0 target s
+transparency /A 32 target s
+
+show /A:54,56,115 atoms
+style /A:54,56,115 stick
+color /A:54,56,115 #ef4444 target as
+transparency /A:54,56,115 10 target s
+
+cartoon style /B width 2.2 thick 0.50
+rainbow /B palette #d97706:#f59e0b:#fbbf24 target c
+hbonds /A restrict /B reveal true color #0284c7 dashes 6 radius 0.08
+
+view
+turn y -22
+turn x 10
+zoom 1.08
+save ../hero_rank3_bc_l61_s608649_4K.png width 2400 height 1800 supersample 4 transparentBackground true

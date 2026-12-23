@@ -1,0 +1,65 @@
+# ==============================================================================
+# ChimeraX Cinema Script 01A: RFdiffusion Denoising Animation (pX0 Smooth Morph)
+# Usage: Open ChimeraX on Mac -> File -> Open -> select this .cxc file
+#        (or CLI: chimerax --script 01a_render_rfdiffusion_denoising_pX0.cxc)
+# Output: ../rfd_bb49_denoising_pX0.mp4 (1080p, 30 fps, supersample 3x)
+# ==============================================================================
+
+close all
+windowsize 1280 960
+set bgColor white
+
+# Load 50-frame RFdiffusion pX0 trajectory (Chain A = PD-L1 18-132, Chain B = Binder 1-60)
+open ../trajectories/rfd_bb49_pX0_chimerax.pdb coordset true
+
+# Studio lighting & publication silhouettes
+lighting soft
+lighting shadows true
+lighting multishadow 64
+graphics silhouettes true width 1.1 color #1e293b
+
+# Style PD-L1 Target (Chain A) as sleek translucent alabaster surface + cartoon
+hide atoms
+cartoon /A
+cartoon style /A width 1.5 thick 0.32
+color /A #cbd5e1 target c
+surface /A
+color /A #e2e8f0 target s
+transparency /A 38 target s
+
+# Highlight PD-L1 PD-1-interface Hotspots (Ile54, Tyr56, Met115) in coral-red
+show /A:54,56,115 atoms
+style /A:54,56,115 stick
+color /A:54,56,115 #ef4444 target a
+color /A:54,56,115 #ef4444 target s
+transparency /A:54,56,115 10 target s
+
+# Style De Novo 60-aa Binder (Chain B) with rich cyan-to-emerald gradient
+cartoon /B
+cartoon style /B width 2.1 thick 0.48
+rainbow /B palette #0284c7:#0072B2:#009E73 target c
+
+# Frame camera cleanly on the final folded complex (Frame 50), then rewind to Frame 1 (t=50)
+coordset #1 50
+view
+turn y -20
+turn x 8
+zoom 1.08
+coordset #1 1
+
+# Optional sleek 2D title overlays
+2dlabels create title text "RFdiffusion De Novo Binder Generation (rfd_bb49)" xpos 0.03 ypos 0.93 size 22 bold true color #0f172a
+2dlabels create sub text "Target: Human PD-L1 IgV (4ZQK) | Hotspots: Ile54, Tyr56, Met115 (Red)" xpos 0.03 ypos 0.88 size 15 color #475569
+
+# Record cinema animation:
+# 1) Hold initial noisy step briefly (15 frames)
+# 2) Play denoising t=50 -> t=1 smoothly (pauseFrames 1 = 100 frames) with slow camera pan
+# 3) Hold final folded structure with smooth 120-degree showcase orbit (100 frames)
+movie record supersample 3
+wait 15
+coordset #1 1,50 pauseFrames 1
+turn y 0.35 100
+wait 100
+turn y 1.2 100
+wait 100
+movie encode ../rfd_bb49_denoising_pX0.mp4 framerate 30 quality higher

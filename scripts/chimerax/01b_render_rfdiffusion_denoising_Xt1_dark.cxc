@@ -1,0 +1,58 @@
+# ==============================================================================
+# ChimeraX Cinema Script 01B: RFdiffusion Dramatic Noise-Cloud Condensation (Xt-1)
+# Shows the Binder condensing from a 3D Gaussian point cloud (t=50) into a 3-helix bundle (t=1)
+# Output: ../rfd_bb49_denoising_Xt1.mp4 (1080p, dark studio cover style)
+# ==============================================================================
+
+close all
+windowsize 1280 960
+set bgColor #0b1120
+
+open ../trajectories/rfd_bb49_Xt1_chimerax.pdb coordset true
+
+lighting soft
+lighting shadows true
+lighting multishadow 64
+graphics silhouettes true width 1.1 color #020617
+
+# Target PD-L1: subtle translucent slate-ice surface
+hide atoms
+cartoon /A
+color /A #64748b target c
+surface /A
+color /A #94a3b8 target s
+transparency /A 45 target s
+
+# Glowing coral hotspots Ile54 / Tyr56 / Met115
+show /A:54,56,115 atoms
+style /A:54,56,115 sphere
+color /A:54,56,115 #f43f5e target as
+transparency /A:54,56,115 0 target s
+
+# Binder: show CA atoms + glowing ribbon so early noisy steps look like glowing particles condensing!
+cartoon /B
+cartoon style /B width 2.2 thick 0.50
+show /B@CA atoms
+style /B@CA sphere
+size /B@CA atomRadius 0.75
+rainbow /B palette #38bdf8:#2dd4bf:#fbbf24 target ac
+
+coordset #1 50
+view
+turn y -20
+turn x 10
+zoom 0.92
+coordset #1 1
+
+2dlabels create title text "RFdiffusion Diffusion Trajectory (Xt-1: t=50 -> t=1)" xpos 0.03 ypos 0.93 size 22 bold true color #f8fafc
+2dlabels create sub text "rfd_bb49_seq1 | AF3 ipSAE=0.793 | AF3<->Boltz-2 0.70 A | 10 ns MD 1.70 A" xpos 0.03 ypos 0.88 size 15 color #94a3b8
+
+movie record supersample 3
+wait 15
+coordset #1 1,50 pauseFrames 1
+turn y 0.35 100
+wait 100
+hide /B@CA atoms
+turn y 1.2 100
+wait 100
+movie encode ../rfd_bb49_denoising_Xt1_dark.mp4 framerate 30 quality higher

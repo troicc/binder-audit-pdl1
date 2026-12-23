@@ -1,0 +1,58 @@
+# ==============================================================================
+# ChimeraX Script 03: Side-by-Side 10 ns Explicit-Solvent MD Stability Movie
+# Left:  #1 rfd_bb49_seq1 (Locked! Pose RMSD 1.70 A, Fold RMSD 1.16 A)
+# Right: #8 bc_l80_s126955_mpnn6 (Unfolding! Pose RMSD 5.39 A, Fold RMSD 4.04 A)
+# Output: ../md_10ns_stable_vs_unfolding.mp4
+# ==============================================================================
+
+close all
+windowsize 1440 800
+set bgColor white
+
+# Load PBC-unwrapped, target-aligned 100-frame trajectories (0.1 ns/frame = 10 ns)
+open ../trajectories/md_rank1_rfd_bb49_seq1_top.pdb
+open ../trajectories/md_rank1_rfd_bb49_seq1_100frames.dcd structureModel #1
+
+open ../trajectories/md_rank8_unfolding_bc_l80_top.pdb
+open ../trajectories/md_rank8_unfolding_bc_l80_100frames.dcd structureModel #2
+
+# Align #2 target onto #1 target, then tile side-by-side
+matchmaker #2/A to #1/A
+tile #1-2 columns 2 spacingFactor 1.15
+
+lighting soft
+lighting shadows true
+graphics silhouettes true width 1.1 color #1e293b
+
+hide atoms
+cartoon
+color #1-2/A #cbd5e1 target c
+surface #1/A
+surface #2/A
+color #1-2/A #e2e8f0 target s
+transparency #1-2/A 40 target s
+
+# Highlight hotspots Ile54 / Tyr56 / Met115 on both
+show #1-2/A:54,56,115 atoms
+style #1-2/A:54,56,115 stick
+color #1-2/A:54,56,115 #ef4444 target as
+transparency #1-2/A:54,56,115 10 target s
+
+# Color #1 Stable Binder in Emerald-Blue vs #8 Unfolding Binder in Crimson-Amber
+color #1/B #0072B2 target c
+color #2/B #D55E00 target c
+cartoon style #1-2/B width 2.2 thick 0.48
+
+view
+zoom 1.05
+
+2dlabels create lblL text "PASS: #1 rfd_bb49_seq1 (10 ns MD Pose = 1.70 A | Fold = 1.16 A)" xpos 0.04 ypos 0.92 size 18 bold true color #0072B2
+2dlabels create lblR text "CAUGHT: #8 bc_l80_mpnn6 (10 ns MD Pose = 5.39 A | Fold = 4.04 A)" xpos 0.53 ypos 0.92 size 18 bold true color #D55E00
+2dlabels create sub text "OpenMM 8+ Explicit Solvent (300.9 K, 4 fs HMR, PBC Minimum-Image Unwrapped)" xpos 0.25 ypos 0.05 size 15 color #475569
+
+movie record supersample 3
+coordset #1 1,100
+coordset #2 1,100
+wait 100
+wait 20
+movie encode ../md_10ns_stable_vs_unfolding.mp4 framerate 25 quality higher
