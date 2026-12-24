@@ -302,6 +302,55 @@
           <div id="v3-info-card" class="space-y-2.5"></div>
         </div>
       </div>
+
+      <!-- Blender 4.0 Cycles PBR Cinema Gallery -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-3">
+          <div>
+            <h2 class="text-sm font-semibold">Blender 4.0 Cycles PBR 物理路径追踪成片画廊</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">确定性路径追踪（seed = 0 · AgX 影调）· 吹制磨砂玻璃 → 温润白瓷 + 青玉热点 + 漆面螺旋</p>
+          </div>
+          <span class="text-[11px] font-mono text-[var(--muted-foreground)]">CYCLES PBR · ZERO FLICKER</span>
+        </div>
+
+        <div class="space-y-3">
+          <div class="rounded-lg border border-[var(--border)] overflow-hidden bg-white p-2">
+            <img src="https://raw.githubusercontent.com/troicc/binder-audit-pdl1/main/assets/cycles_storyboard_diffusion_nature.png" alt="Cycles 6-Frame Storyboard" class="w-full h-auto block" loading="lazy" />
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="rounded-lg border border-[var(--border)] overflow-hidden bg-white flex flex-col">
+              <video autoplay loop muted playsinline controls class="w-full h-auto bg-white" poster="https://raw.githubusercontent.com/troicc/binder-audit-pdl1/main/assets/cycles_hero_rank1_ceramic.png">
+                <source src="https://raw.githubusercontent.com/troicc/binder-audit-pdl1/main/assets/cycles_hero_genesis_to_md.mp4" type="video/mp4" />
+              </video>
+              <div class="p-3 border-t border-[var(--border)] bg-[var(--card)] text-xs space-y-0.5">
+                <div class="font-semibold">01 · 去噪诞生 → AF3 对接 → 10 ns MD → 3D 环绕</div>
+                <div class="text-[var(--muted-foreground)]">#1 rfd_bb49_seq1 四幕无缝物理动画</div>
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-[var(--border)] overflow-hidden bg-white flex flex-col">
+              <video autoplay loop muted playsinline controls class="w-full h-auto bg-white">
+                <source src="https://raw.githubusercontent.com/troicc/binder-audit-pdl1/main/assets/cycles_dual_Xt1_vs_pX0.mp4" type="video/mp4" />
+              </video>
+              <div class="p-3 border-t border-[var(--border)] bg-[var(--card)] text-xs space-y-0.5">
+                <div class="font-semibold">02 · 双视角对照：Xt-1 真实去噪 vs pX0 一步预测</div>
+                <div class="text-[var(--muted-foreground)]">神经网络早至 t≈38 预演双螺旋终态蓝图</div>
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-[var(--border)] overflow-hidden bg-white flex flex-col">
+              <video autoplay loop muted playsinline controls class="w-full h-auto bg-white">
+                <source src="https://raw.githubusercontent.com/troicc/binder-audit-pdl1/main/assets/cycles_orthogonal_consensus_360.mp4" type="video/mp4" />
+              </video>
+              <div class="p-3 border-t border-[var(--border)] bg-[var(--card)] text-xs space-y-0.5">
+                <div class="font-semibold">03 · 正交审计 360° 转盘：0.70 Å 共识 vs 26.92 Å 翻面</div>
+                <div class="text-[var(--muted-foreground)]">真 1:1 3D 旋转直观揭示跨模型空间一致性</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- TAB 5: PARETO & FASTA SHORTLIST -->

@@ -17,16 +17,39 @@
 
 ---
 
-## Visual Highlights: Generation Mechanics & Explicit-Solvent Physics
+## Visual Highlights: Blender 4.0 Cycles PBR Studio Showcase
 
-### 1. RFdiffusion Reverse Diffusion — True Noisy State (`Xt-1`) vs. Model Clean Prediction (`pX0`)
-Left shows the actual DDPM reverse trajectory emerging from the origin-centered Gaussian prior $\mathcal{N}(0, I)$ (`t=50 → 00`); right shows the neural network's predicted clean fold $\hat{x}_0(x_t)$ sculpting outside PD-L1 (`0/60` clashes throughout) until both converge onto the coral `Ile54 / Tyr56 / Met115` hotspot pocket (`#1 rfd_bb49_seq1`, AF3↔Boltz-2 pose agreement **`0.70 Å`**).
+> All molecular cinematography below is path-traced in **Blender 4.0 Cycles (AgX filmic tone mapping, deterministic `seed = 0`, zero flicker)** with Fresnel blown-frosted-glass → warm alabaster porcelain solidification, kiln-glazed celadon-jade hotspots (`Ile54 / Tyr56 / Met115`), and glossy sapphire-to-rose lacquered helices.
+
+### 1. Reverse-Diffusion Genesis Storyboard (`t = 50 → 00`) & Quantitative Convergence Curve
+Six keyframe milestones along the RFdiffusion SE(3) trajectory of `#1 rfd_bb49_seq1`, paired 1:1 with exact target–binder CoM extrusion (`0.69 Å → 16.5 Å`) and Cα backbone convergence to the final fold $X_0$.
 
 <p align="center">
-  <img src="assets/hero_rfdiffusion_dual_Xt1_vs_pX0.gif" alt="RFdiffusion Dual Xt-1 vs pX0 Reverse Diffusion Animation" width="92%" />
+  <img src="assets/cycles_storyboard_diffusion_nature.png" alt="Blender Cycles 6-Frame Reverse-Diffusion Storyboard" width="98%" />
 </p>
 
-### 2. Why Static Triple-Consensus Is Still Not Enough — 10 ns Explicit-Solvent MD Stress Test
+### 2. End-to-End Genesis → Full-Atom Settling → 10 ns Explicit-Solvent MD → 3D Pocket Inspection
+Continuous four-act physical cinema of `#1 rfd_bb49_seq1`: **(I)** 240 noise atoms emerging from blown-glass PD-L1 as the receptor solidifies into alabaster porcelain; **(II)** smooth 3D Kabsch full-ribbon relaxation into the AF3 full-atom pose (`4.01 Å` sidechain settling, `0.82 Å` fold conservation); **(III)** 10 ns explicit-solvent OpenMM MD (`1.29 Å` Cα RMSD, `0` dissociation); **(IV)** true 1:1 3D orbital pocket inspection. ([Download HD MP4](assets/cycles_hero_genesis_to_md.mp4))
+
+<p align="center">
+  <img src="assets/cycles_hero_genesis_to_md.gif" alt="Blender Cycles Genesis to 10 ns MD Animation" width="84%" />
+</p>
+
+### 3. RFdiffusion Trajectory Mechanics — True Noisy State (`Xt-1`) vs. One-Step Clean Prediction (`pX0`)
+Left shows the actual reverse-diffusion state emerging from the isotropic Gaussian prior $\mathcal{N}(0, I)$; right shows the neural network's single-step clean prediction $\hat{x}_0(x_t)$ snapping into the twin-helix blueprint right over the celadon-jade hotspot as early as `t ≈ 38`, before both converge (`Δ = 0.00 Å`) onto the docked complex. ([Download HD MP4](assets/cycles_dual_Xt1_vs_pX0.mp4))
+
+<p align="center">
+  <img src="assets/cycles_dual_Xt1_vs_pX0.gif" alt="Blender Cycles Dual Xt-1 vs pX0 Reverse Diffusion" width="96%" />
+</p>
+
+### 4. Orthogonal Cross-Model Structural Audit — 360° Turntable (`0.70 Å` Consensus vs. `26.92 Å` Pose-Flip)
+True 1:1 3D 360° turntable (`6°/frame`) comparing **AlphaFold 3 (Cobalt Sapphire)** against **Boltz-2 (Burnished Gold)** on identical PD-L1 coordinates: `#1 rfd_bb49_seq1` locks into exact sub-Angstrom cross-model agreement (**`0.70 Å`**, left), whereas high-scoring false-positive `bc_l71_s897918_mpnn2` (Boltz-2 `ipSAE = 0.903`, AF3 `ipTM = 0.84`) flips to the completely opposite pole (**`26.92 Å`**, right) and is immediately intercepted. ([Download HD MP4](assets/cycles_orthogonal_consensus_360.mp4))
+
+<p align="center">
+  <img src="assets/cycles_orthogonal_consensus_360.gif" alt="Blender Cycles 360° Orthogonal Audit Consensus vs Pose-Flip" width="96%" />
+</p>
+
+### 5. Why Static Triple-Consensus Is Still Not Enough — 10 ns Explicit-Solvent MD Stress Test
 Both designs passed **AF2 + Boltz-2 + AF3** with `<1.7 Å` inter-model agreement. Yet in 10 ns explicit TIP3P solvent (`300.9 K`, `4 fs` HMR, PBC-unwrapped), `#1 rfd_bb49_seq1` stays locked at **`1.70 Å`** (left) while `#8 bc_l80_mpnn6` visibly unravels its C-terminal α-helix (`Fold RMSD = 4.04 Å`, `Pose RMSD = 5.39 Å`, right).
 
 <p align="center">
@@ -141,14 +164,17 @@ Enable **GitHub Pages** (`Settings → Pages → Source: main / docs`) to launch
 
 ```text
 binder-audit-pdl1/
-├── README.md                              # Project overview & publication audit
-├── docs/index.html                        # Standalone 5-tab interactive dashboard (GitHub Pages ready)
-├── assets/                                # Twin Nature GIFs, 4K hero renders, 4x 300-DPI figures
-├── data/                                  # Complete raw & audited CSVs (200 RFD + 18 BC + 43 B2 + 15 AF3 + 8 MD)
-│   └── structures/                        # Clean Tier-1 Top 5 AF3 complex PDBs (Chain A 18-132, Chain B 1-L)
-├── notebooks/                             # Verified Colab Pro notebooks (micromamba Python 3.11 + auto-resume + auto-unassign)
-├── scripts/                               # OpenMM 8+ MD protocol, PBC-safe audit, figure & PyMOL/ChimeraX renderers
-└── reports/binder_audit_final_report.md   # Full technical audit report (Chinese)
+├── README.md                                        # Project overview & Blender Cycles PBR gallery
+├── docs/index.html                                  # Standalone 5-tab interactive dashboard (GitHub Pages ready)
+├── assets/                                          # Blender 4.0 Cycles PBR MP4/GIF/storyboard + 4K renders + 300-DPI figures
+├── data/                                            # Complete raw & audited CSVs (200 RFD + 18 BC + 43 B2 + 15 AF3 + 8 MD)
+│   └── structures/                                  # Clean Tier-1 Top 5 AF3 complex PDBs (Chain A 18-132, Chain B 1-L)
+├── notebooks/                                       # Verified Colab Pro notebooks (micromamba Python 3.11 + auto-resume + auto-unassign)
+├── scripts/                                         # OpenMM 8+ MD protocol, PBC-safe audit, figure & Blender Cycles PBR renderers
+│   └── blender_cycles/                              # Zero-offset PyMOL mesh exporter, Cycles PBR studio engine & Swiss compositor
+└── reports/
+    ├── binder_audit_final_report.md                 # Full technical audit report (Chinese)
+    └── LITERATURE_BENCHMARK_AND_COMPARISON_REPORT.md # 20-paper 2022–2026 PD-L1 & de novo binder benchmark
 ```
 
 ---
