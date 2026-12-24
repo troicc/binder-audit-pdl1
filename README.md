@@ -43,7 +43,7 @@ Left shows the actual reverse-diffusion state emerging from the isotropic Gaussi
 </p>
 
 ### 4. Orthogonal Cross-Model Structural Audit — 360° Turntable (`0.70 Å` Consensus vs. `26.92 Å` Pose-Flip)
-True 1:1 3D 360° turntable (`6°/frame`) comparing **AlphaFold 3 (Cobalt Sapphire)** against **Boltz-2 (Burnished Gold)** on identical PD-L1 coordinates: `#1 rfd_bb49_seq1` locks into exact sub-Angstrom cross-model agreement (**`0.70 Å`**, left), whereas high-scoring false-positive `bc_l71_s897918_mpnn2` (Boltz-2 `ipSAE = 0.903`, AF3 `ipTM = 0.84`) flips to the completely opposite pole (**`26.92 Å`**, right) and is immediately intercepted. ([Download HD MP4](assets/cycles_orthogonal_consensus_360.mp4))
+True 1:1 3D 360° turntable (`6°/frame`) comparing **AlphaFold 3 (Cobalt Sapphire)** against **Boltz-2 (Burnished Gold)** on identical PD-L1 coordinates: `#1 rfd_bb49_seq1` locks into exact sub-Angstrom cross-model agreement (**`0.70 Å`**, left), whereas high-scoring false-positive `bc_l71_s897918_mpnn2` (Boltz-2 `ipSAE = 0.903`, AF3 `ipTM = 0.84`) binds the same hotspot face (`2.97–3.75 Å`) with an identical fold (`0.65 Å`) yet **flips upside-down by `158.2°`** (`N/C` termini swapped `37 Å`, **`26.92 Å` pose RMSD**, right) and is immediately intercepted. ([Download HD MP4](assets/cycles_orthogonal_consensus_360.mp4))
 
 <p align="center">
   <img src="assets/cycles_orthogonal_consensus_360.gif" alt="Blender Cycles 360° Orthogonal Audit Consensus vs Pose-Flip" width="96%" />
@@ -63,7 +63,7 @@ Both designs passed **AF2 + Boltz-2 + AF3** with `<1.7 Å` inter-model agreement
 | # | Audit Trap / Insight | Quantitative Evidence from This Study |
 | :-: | :--- | :--- |
 | **1** | **Single-Model AF2 Over-Optimization** | Across `n = 43` top candidates, Stage 1 AF2 `ipTM` correlates only weakly with independent Boltz-2 `ipTM` (Spearman **`r = 0.284`**, `p = 0.065`). BindCraft's **AF2 Rank #1** (`l65_s963251_mpnn4`, AF2 `0.860`, Rosetta `dG = -54.66`) collapsed to **`#40/43`** in Boltz-2 (`0.833`, `ipSAE_min = 0.48`). Conversely, `l65_s810476_mpnn1` (AF2 `0.680`, nearly discarded) was rescued by Boltz-2 (`0.952`), AF3 (`0.880`), and 10 ns MD (**`1.39 Å`** pose RMSD, `GRAVY = -1.58`). |
-| **2** | **High Scalar Confidence ≠ Same Binding Face** | `bc_l71_s897918_mpnn2` scored **#2 in Boltz-2** (`ipTM = 0.957`, `ipSAE_min = 0.903`) and `0.84` in AF3, yet 3D Kabsch superposition revealed that Boltz-2 and AF3 docked it onto **completely opposite faces of PD-L1 (`26.92 Å` pose RMSD)** — caught immediately by `AF3 ipSAE_min` and cross-model pose RMSD auditing. |
+| **2** | **High Scalar Confidence ≠ Unique Binding Orientation** | `bc_l71_s897918_mpnn2` scored **#2 in Boltz-2** (`ipTM = 0.957`, `ipSAE_min = 0.903`) and `0.84` in AF3, yet 3D Kabsch superposition revealed that although both models dock the same fold (`0.65 Å`) onto the PD-L1 hotspot patch (`2.97–3.75 Å`), they **flip the binder nearly upside-down by `158.2°`** (`N/C` termini shifted `37 Å`, **`26.92 Å` pose RMSD**) — exposing degenerate/non-specific orientation ambiguity caught immediately by `AF3 ipSAE_min` (`0.620`) and cross-model pose RMSD auditing. |
 | **3** | **RFdiffusion vs. BindCraft Developability Trade-Off** | **RFdiffusion + SolubleMPNN** delivers higher backbone yield per GPU-hour (`51/200` AF2 ≥ `0.6`, 15 unique backbones ≥ `0.75` in ~1.5 h L4) and our #1/#2 rigid leads, but low-temperature SolubleMPNN (`T=0.1`) introduces a pronounced **poly-Alanine bias (`30.6%–52.3% Ala`)** (`#7 rfd_bb12_seq3` reaches `52.3% Ala`, `GRAVY = +0.49`). **BindCraft** (`33` trajectories / `155` MPNN → `18` Accepted on A100) costs more compute, yet its top MD leads have **`0.0%–5.4% Ala`**, high sequence diversity (`≤14.6%` identity), dense H-bond networks (`10.4–13.5 / frame`), and strong hydrophilicity (`GRAVY -0.49` to `-1.58`). |
 | **4** | **Static PBC Wrapping Creates False Rejections** | In raw OpenMM `DCDReporter` trajectories, Chain B began wrapped into an adjacent periodic box across all 8 runs (apparent COM distance **`82.3–127.4 Å`**, misreporting `#1 rfd_bb49_seq1` as `16.97 Å` pose RMSD and `0 Å²` BSA). Exact **fractional + 27-neighbor minimum-image PBC unwrapping** recovered true bound states (`17.7–21.9 ± 0.15–0.43 Å`), revealing `#1`'s true **`1.70 Å`** stability and intact `Cys40–Cys114` disulfide (`2.04 Å`). |
 
@@ -86,9 +86,9 @@ flowchart LR
 
 ## Publication-Grade Quantitative Audit
 
-### Figure 1 · RFdiffusion vs. BindCraft Across Stages & Solubility Trade-Off
+### Figure 1 · RFdiffusion vs. BindCraft: Stage Scores, Measured Compute Cost & Solubility Trade-Off
 <p align="center">
-  <img src="assets/fig1_generator_benchmark.png" alt="Generator Benchmark and Solubility Trade-Off" width="98%" />
+  <img src="assets/fig1_generator_benchmark.png" alt="Generator Benchmark, Measured Compute Cost, and Solubility Trade-Off" width="98%" />
 </p>
 
 ### Figure 2 · Orthogonal Structural Audit (`AF2 → Boltz-2 → AF3`) & Pose-Flip Interception
