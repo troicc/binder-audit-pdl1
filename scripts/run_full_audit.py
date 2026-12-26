@@ -1,3 +1,4 @@
+import argparse
 import json
 import math
 import re
@@ -352,7 +353,18 @@ def analyze_md_trajectory(design_id: str):
 
 
 def main():
-    print("=== 1. Loading Stage 1A (RFdiffusion) & Stage 1B (BindCraft) ===")
+    global BASE, B2_DIR, AF3_DIR, MD_DIR, OUT_DIR
+    ap = argparse.ArgumentParser(description="End-to-end multi-generator binder audit (RFD / BindCraft / Flow Matching).")
+    ap.add_argument("--base-dir", type=str, default=str(BASE), help="Root directory containing Stage 1-3 outputs")
+    args = ap.parse_args()
+    BASE = Path(args.base_dir)
+    B2_DIR = BASE / "boltz2"
+    AF3_DIR = BASE / "af3" / "unpacked"
+    MD_DIR = BASE / "md_outputs"
+    OUT_DIR = BASE / "final_audit"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    print("=== 1. Loading Stage 1A (RFdiffusion), Stage 1B (BindCraft) & Optional Stage 1C (Flow Matching) ===")
     rfd_df = pd.read_csv(BASE / "rfdiffusion_all_metrics.csv")
     bc_final = pd.read_csv(BASE / "bindcraft_final_stats.csv")
     bc_traj = pd.read_csv(BASE / "bindcraft_trajectory_stats.csv")
@@ -371,6 +383,7 @@ def main():
         "pass_ipae_10": int((rfd_df["af2_i_pae"] <= 10.0).sum()),
         "pass_ipae_5": int((rfd_df["af2_i_pae"] <= 5.0).sum()),
         "unique_bb_ge_075": int(rfd_df.loc[rfd_df["af2_iptm"] >= 0.75, "backbone_pdb"].nunique()) if "backbone_pdb" in rfd_df.columns else None,
+        "mean_ala_pct": round(float(rfd_df["sequence"].apply(lambda s: 100.0 * str(s).count("A") / max(len(str(s)), 1)).mean()), 1),
     }
     bc_stats = {
         "total_trajectories": len(bc_traj),
@@ -385,10 +398,59 @@ def main():
         "mean_shape_comp": round(float(bc_final["Average_ShapeComplementarity"].mean()), 3) if "Average_ShapeComplementarity" in bc_final.columns else None,
         "failure_breakdown": bc_fail.iloc[0].to_dict() if len(bc_fail) else {},
     }
+
+    # Optional Stage 1C: Proteina-Complexa Flow Matching (+ Poly-Ala Causal Ablation & ODE Convergence)
+    fm_stats = None
+    fm_csv = BASE / "flowmatching_all_metrics.csv"
+    if fm_csv.exists():
+        fm_df = pd.read_csv(fm_csv)
+        fm_zero_cys = fm_df[~fm_df["sequence"].astype(str).str.contains("C", na=False)]
+        fm_ala = fm_df["sequence"].apply(lambda s: 100.0 * str(s).count("A") / max(len(str(s)), 1))
+        fm_stats = {
+            "model": "Proteina-Complexa (Partially Latent All-Atom Flow Matching)",
+            "total_generated": int(len(fm_df)),
+            "zero_cys_count": int(len(fm_zero_cys)),
+            "natural_cys_pct": round(100.0 * float((fm_df["sequence"].astype(str).str.contains("C", na=False)).mean()), 1),
+            "af2_iptm_mean": round(float(fm_df["af2_iptm"].mean()), 4),
+            "af2_iptm_max": round(float(fm_df["af2_iptm"].max()), 4),
+            "pass_iptm_06": int((fm_df["af2_iptm"] >= 0.6).sum()),
+            "pass_iptm_07": int((fm_df["af2_iptm"] >= 0.7).sum()),
+            "pass_iptm_08": int((fm_df["af2_iptm"] >= 0.8).sum()),
+            "pass_ipae_10": int((fm_df["af2_i_pae"] <= 10.0).sum()),
+            "pass_ipae_5": int((fm_df["af2_i_pae"] <= 5.0).sum()),
+            "unique_bb_ge_075": int(fm_zero_cys.loc[fm_zero_cys["af2_iptm"] >= 0.75, "backbone_pdb"].nunique()) if "backbone_pdb" in fm_zero_cys.columns else int((fm_zero_cys["af2_iptm"] >= 0.75).sum()),
+            "mean_ala_pct": round(float(fm_ala.mean()), 1),
+            "mean_gravy": round(float(fm_df["gravy"].mean()), 3) if "gravy" in fm_df.columns else None,
+            "mean_raw_clashes_2A": round(float(fm_df["raw_inter_clashes_2A"].mean()), 2) if "raw_inter_clashes_2A" in fm_df.columns else None,
+        }
+        gen_log_path = BASE / "stage1c_generation_log.json"
+        if gen_log_path.exists():
+            fm_stats["telemetry"] = json.loads(gen_log_path.read_text())
+        mpnn_abl_csv = BASE / "flowmatching_mpnn_ablation_metrics.csv"
+        if mpnn_abl_csv.exists():
+            abl_df = pd.read_csv(mpnn_abl_csv)
+            abl_ala = abl_df["sequence"].apply(lambda s: 100.0 * str(s).count("A") / max(len(str(s)), 1))
+            fm_stats["mpnn_ablation"] = {
+                "n_sequences": int(len(abl_df)),
+                "mean_ala_pct": round(float(abl_ala.mean()), 1),
+                "mean_gravy": round(float(abl_df["gravy"].mean()), 3) if "gravy" in abl_df.columns else None,
+                "af2_iptm_mean": round(float(abl_df["af2_iptm"].mean()), 4),
+                "self_ala_series": [round(float(x), 1) for x in fm_ala.tolist()],
+                "self_gravy_series": [round(float(x), 3) for x in fm_df["gravy"].tolist()] if "gravy" in fm_df.columns else [],
+                "mpnn_ala_series": [round(float(x), 1) for x in abl_ala.tolist()],
+                "mpnn_gravy_series": [round(float(x), 3) for x in abl_df["gravy"].tolist()] if "gravy" in abl_df.columns else [],
+            }
+        print("Flow Matching (Stage 1C):", {k: v for k, v in fm_stats.items() if k not in ("telemetry", "mpnn_ablation")})
+
+    flow_convergence = {}
+    for conv_path in sorted((BASE / "flow_traj").glob("*_flow_convergence.json")) if (BASE / "flow_traj").exists() else []:
+        data = json.loads(conv_path.read_text())
+        flow_convergence[data.get("tag", conv_path.stem)] = data
+
     print("RFdiffusion:", rfd_stats)
     print("BindCraft:", {k: v for k, v in bc_stats.items() if k != "failure_breakdown"})
 
-    print("\n=== 2. Computing Exact Boltz-2 Dunbrack ipSAE_min (n=43) ===")
+    print("\n=== 2. Computing Exact Boltz-2 Dunbrack ipSAE_min ===")
     b2_df = pd.read_csv(BASE / "boltz2_summary.csv")
     b2_rows = []
     for _, row in b2_df.iterrows():
@@ -414,6 +476,7 @@ def main():
             "boltz_cif": str(cif_files[0]) if cif_files else "",
             "delta_b2_af2_iptm": round(float(row["boltz_iptm"] - row["af2_iptm"]), 4),
             "cys_count": seq.count("C"),
+            "ala_pct": round(100.0 * seq.count("A") / max(len(seq), 1), 1),
             "mw_kda": round(pa.molecular_weight() / 1000.0, 2),
             "pI": round(pa.isoelectric_point(), 2),
             "gravy": round(pa.gravy(), 3),
@@ -423,12 +486,31 @@ def main():
     b2_full.to_csv(OUT_DIR / "boltz2_all43_with_ipsae.csv", index=False)
     print(f"Computed Boltz-2 ipSAE_min for {b2_full['boltz_ipsae_min'].notna().sum()}/{len(b2_full)} candidates")
 
-    # Correlation AF2 vs Boltz-2
+    # Correlation AF2 vs Boltz-2 (global & per-generator)
     r_af2_b2, p_af2_b2 = spearmanr(b2_full["af2_iptm"], b2_full["boltz_iptm"])
     r_af2_b2_ipsae, _ = spearmanr(b2_full["af2_iptm"], b2_full["boltz_ipsae_min"])
     print(f"AF2 ipTM vs Boltz-2 ipTM Spearman r={r_af2_b2:.3f} (p={p_af2_b2:.4g}); vs Boltz-2 ipSAE_min r={r_af2_b2_ipsae:.3f}")
 
-    print("\n=== 3. Merging AF3 Top 15 + Computing AF3 <-> Boltz-2 Pose RMSD ===")
+    # Determine canonical ordered list of active generators
+    canonical_order = ["rfdiffusion", "bindcraft", "flowmatching"]
+    present_gens = list(b2_full["generator"].dropna().unique())
+    ordered_gens = [g for g in canonical_order if g in present_gens] + [g for g in present_gens if g not in canonical_order]
+
+    per_gen_corr = {}
+    for gen in ordered_gens:
+        sub = b2_full[b2_full["generator"] == gen].dropna(subset=["af2_iptm", "boltz_iptm", "boltz_ipsae_min"])
+        if len(sub) >= 3:
+            rg_iptm, pg_iptm = spearmanr(sub["af2_iptm"], sub["boltz_iptm"])
+            rg_ipsae, pg_ipsae = spearmanr(sub["af2_iptm"], sub["boltz_ipsae_min"])
+            per_gen_corr[gen] = {
+                "n": int(len(sub)),
+                "af2_vs_b2_iptm_spearman": round(float(rg_iptm), 3),
+                "af2_vs_b2_iptm_p": round(float(pg_iptm), 4),
+                "af2_vs_b2_ipsae_spearman": round(float(rg_ipsae), 3),
+                "af2_vs_b2_ipsae_p": round(float(pg_ipsae), 4),
+            }
+
+    print("\n=== 3. Merging AF3 Consensus + Computing AF3 <-> Boltz-2 Pose RMSD ===")
     af3_df = pd.read_csv(BASE / "triple_consensus_af3_top15.csv")
     # Separate duplicate seed run rfd_bb03_seq1_2 for reproducibility check
     dup_row = af3_df[af3_df["folder"] == "rfd_bb03_seq1_2"]
@@ -438,7 +520,7 @@ def main():
         b2_full[[
             "design_id", "sequence", "af2_i_pae_angstrom", "boltz_ptm", "boltz_confidence",
             "boltz_plddt", "boltz_ipsae_min", "boltz_ipsae_max", "boltz_min_inter_pae",
-            "boltz_mean_inter_pae", "boltz_cif", "cys_count", "mw_kda", "pI", "gravy", "net_charge_pH7"
+            "boltz_mean_inter_pae", "boltz_cif", "cys_count", "ala_pct", "mw_kda", "pI", "gravy", "net_charge_pH7"
         ]],
         on="design_id",
         how="left",
@@ -461,10 +543,10 @@ def main():
     merged15.to_csv(OUT_DIR / "stage2_top15_full_consensus.csv", index=False)
 
     r_b2_af3_ipsae, _ = spearmanr(merged15["boltz_ipsae_min"], merged15["af3_ipsae_min"])
-    print(f"Top 15 Boltz-2 ipSAE_min vs AF3 ipSAE_min Spearman r={r_b2_af3_ipsae:.3f}")
+    print(f"AF3 Consensus (n={len(merged15)}) Boltz-2 ipSAE_min vs AF3 ipSAE_min Spearman r={r_b2_af3_ipsae:.3f}")
     print(merged15[["design_id", "generator", "af2_iptm", "boltz_iptm", "boltz_ipsae_min", "af3_iptm", "af3_ipsae_min", "af3_vs_boltz2_pose_rmsd_A"]].to_string(index=False))
 
-    print("\n=== 4. Running PBC-Safe OpenMM 10 ns MD Analysis (n=8) ===")
+    print("\n=== 4. Running PBC-Safe OpenMM 10 ns MD Analysis ===")
     md_design_ids = sorted([p.name.replace("_protein.dcd", "") for p in MD_DIR.glob("*_protein.dcd")])
     md_summaries = []
     md_timeseries = {}
@@ -485,39 +567,22 @@ def main():
     master8 = master8.merge(bc_map[bc_cols], on="design_id", how="left")
 
     # Compute transparent multi-objective Pareto & Composite Audit Score (0-100)
-    # Four orthogonal pillars (equal 25% weight each):
-    # 1. Structural Consensus (AF3 ipSAE_min + Boltz-2 ipSAE_min + AF3<->B2 pose agreement)
-    # 2. MD Pose & Fold Stability (low pose_rmsd_last5ns + low fold_rmsd_last5ns)
-    # 3. MD Interface & Hotspot Persistence (fnat_last5ns + hotspot_mean_occ_pct + BSA)
-    # 4. Developability & Clean Biophysics (0 clashes, 0 Cys, low inter-PAE, soluble charge/GRAVY)
-    def norm01(series, higher_is_better=True):
-        s = series.astype(float)
-        lo, hi = s.min(), s.max()
-        if hi - lo < 1e-9:
-            return pd.Series(0.5, index=s.index)
-        v = (s - lo) / (hi - lo)
-        return v if higher_is_better else (1.0 - v)
-
-    # Use absolute physical anchors (so scores reflect real biophysical quality, not just relative spread!)
-    # Structural pillar (0..25): AF3 ipSAE_min (0.5->0, 0.85->1), Boltz-2 ipSAE_min (0.5->0, 0.85->1), pose agreement (<1A=1, >5A=0)
+    # Four orthogonal pillars using absolute physical anchors:
     s_af3_ipsae = np.clip((master8["af3_ipsae_min"] - 0.50) / 0.35, 0, 1)
     s_b2_ipsae = np.clip((master8["boltz_ipsae_min"] - 0.50) / 0.35, 0, 1)
     s_pose_agree = np.clip((5.0 - master8["af3_vs_boltz2_pose_rmsd_A"].fillna(3.0)) / 4.0, 0, 1)
     pillar_struct = 25.0 * (0.45 * s_af3_ipsae + 0.35 * s_b2_ipsae + 0.20 * s_pose_agree)
 
-    # MD stability pillar (0..30): pose_rmsd_last5ns (<1.5A=1, >6A=0), fold_rmsd_last5ns (<1A=1, >4A=0), RMSF (<1A=1, >3.5A=0)
     s_md_pose = np.clip((6.0 - master8["pose_rmsd_last5ns_mean_A"]) / 4.5, 0, 1)
     s_md_fold = np.clip((4.0 - master8["binder_fold_rmsd_last5ns_A"]) / 3.0, 0, 1)
     s_md_rmsf = np.clip((3.5 - master8["binder_rmsf_mean_A"]) / 2.5, 0, 1)
     pillar_md_stab = 30.0 * (0.55 * s_md_pose + 0.25 * s_md_fold + 0.20 * s_md_rmsf)
 
-    # Interface & Hotspot pillar (0..30): fnat_last5ns (0.3->0, 0.9->1), hotspot_mean_occ (50->0, 100->1), BSA (500->0, 1000->1)
     s_fnat = np.clip((master8["fnat_last5ns_mean"] - 0.30) / 0.60, 0, 1)
     s_hot = np.clip((master8["hotspot_mean_occ_pct"] - 50.0) / 50.0, 0, 1)
     s_bsa = np.clip((master8["bsa_last5ns_A2"] - 500.0) / 500.0, 0, 1)
     pillar_iface = 30.0 * (0.40 * s_fnat + 0.40 * s_hot + 0.20 * s_bsa)
 
-    # Developability & Cross-model robustness pillar (0..15): AF2 ipTM (0.6->0, 0.9->1), GRAVY (<0 hydrophilic=1), H-bonds
     s_af2 = np.clip((master8["af2_iptm"] - 0.60) / 0.30, 0, 1)
     s_sol = np.clip((0.2 - master8["gravy"]) / 1.0, 0, 1)
     s_hb = np.clip(master8["hbonds_mean_per_frame"] / 5.0, 0, 1)
@@ -529,8 +594,7 @@ def main():
     master8["score_dev_15"] = pillar_dev.round(2)
     master8["audit_composite_score"] = (pillar_struct + pillar_md_stab + pillar_iface + pillar_dev).round(2)
 
-    # Exact Pareto Frontier on 4 core objectives:
-    # maximize af3_ipsae_min, minimize pose_rmsd_last5ns_mean_A, maximize fnat_last5ns_mean, maximize hotspot_mean_occ_pct
+    # Exact Pareto Frontier on 4 core objectives
     objs = np.column_stack([
         master8["af3_ipsae_min"].values,
         -master8["pose_rmsd_last5ns_mean_A"].values,
@@ -552,19 +616,19 @@ def main():
     master8 = master8.sort_values("audit_composite_score", ascending=False).reset_index(drop=True)
     master8.insert(0, "final_rank", range(1, len(master8) + 1))
 
-    # Pairwise sequence identity matrix among the 8 MD candidates
+    # Pairwise sequence identity matrix among MD candidates
     seqs = master8["sequence"].tolist()
     ids = master8["design_id"].tolist()
     seq_id_mat = np.zeros((len(seqs), len(seqs)))
     for i in range(len(seqs)):
         for j in range(len(seqs)):
             seq_id_mat[i, j] = 1.0 if i == j else round(seq_identity(seqs[i], seqs[j]), 3)
-    max_other_seq_id = [round(float(np.max(np.delete(seq_id_mat[i], i))) * 100.0, 1) for i in range(len(seqs))]
+    max_other_seq_id = [round(float(np.max(np.delete(seq_id_mat[i], i))) * 100.0, 1) for i in range(len(seqs))] if len(seqs) > 1 else [0.0]
     master8["max_pairwise_seq_id_pct"] = max_other_seq_id
 
     master8.to_csv(OUT_DIR / "stage3_md_master_ranking.csv", index=False)
 
-    print("\n================ FINAL TOP 8 MD-AUDITED RANKING ================")
+    print(f"\n================ FINAL TOP {len(master8)} MD-AUDITED RANKING ================")
     disp_cols = [
         "final_rank", "design_id", "generator", "audit_composite_score", "pareto_optimal",
         "af2_iptm", "boltz_ipsae_min", "af3_ipsae_min", "af3_vs_boltz2_pose_rmsd_A",
@@ -573,29 +637,35 @@ def main():
     ]
     print(master8[disp_cols].to_string(index=False))
 
-    # Build master JSON for dashboard
-    # Also compute generator comparison stats across all 4 stages
+    # Dynamic multi-generator comparison stats across all 4 stages
+    def safe_mean(series, ndigits=4):
+        s = series.dropna()
+        return round(float(s.mean()), ndigits) if len(s) else None
+
     gen_summary = {}
-    for gen in ("rfdiffusion", "bindcraft"):
+    for gen in ordered_gens:
         sub43 = b2_full[b2_full["generator"] == gen]
         sub15 = merged15[merged15["generator"] == gen]
         sub8 = master8[master8["generator"] == gen]
         gen_summary[gen] = {
             "n_stage2a": int(len(sub43)),
-            "af2_iptm_mean_43": round(float(sub43["af2_iptm"].mean()), 4),
-            "b2_iptm_mean_43": round(float(sub43["boltz_iptm"].mean()), 4),
-            "b2_ipsae_mean_43": round(float(sub43["boltz_ipsae_min"].mean()), 4),
-            "b2_pass_090_pct": round(float((sub43["boltz_iptm"] >= 0.90).mean() * 100.0), 1),
+            "af2_iptm_mean_43": safe_mean(sub43["af2_iptm"], 4),
+            "b2_iptm_mean_43": safe_mean(sub43["boltz_iptm"], 4),
+            "b2_ipsae_mean_43": safe_mean(sub43["boltz_ipsae_min"], 4),
+            "b2_pass_090_pct": round(float((sub43["boltz_iptm"] >= 0.90).mean() * 100.0), 1) if len(sub43) else None,
+            "ala_pct_mean_43": safe_mean(sub43["ala_pct"], 1),
+            "gravy_mean_43": safe_mean(sub43["gravy"], 3),
             "n_stage2b": int(len(sub15)),
-            "af3_iptm_mean_15": round(float(sub15["af3_iptm"].mean()), 4),
-            "af3_ipsae_mean_15": round(float(sub15["af3_ipsae_min"].mean()), 4),
-            "af3_b2_rmsd_mean_15": round(float(sub15["af3_vs_boltz2_pose_rmsd_A"].mean()), 2),
+            "af3_iptm_mean_15": safe_mean(sub15["af3_iptm"], 4),
+            "af3_ipsae_mean_15": safe_mean(sub15["af3_ipsae_min"], 4),
+            "af3_b2_rmsd_mean_15": safe_mean(sub15["af3_vs_boltz2_pose_rmsd_A"], 2),
             "n_stage3_md": int(len(sub8)),
-            "md_pose_rmsd_mean_8": round(float(sub8["pose_rmsd_last5ns_mean_A"].mean()), 2),
-            "md_fnat_mean_8": round(float(sub8["fnat_last5ns_mean"].mean()), 3),
-            "md_hotspot_occ_mean_8": round(float(sub8["hotspot_mean_occ_pct"].mean()), 1),
-            "md_bsa_mean_8": round(float(sub8["bsa_last5ns_A2"].mean()), 1),
-            "audit_score_mean_8": round(float(sub8["audit_composite_score"].mean()), 2),
+            "md_pose_rmsd_mean_8": safe_mean(sub8["pose_rmsd_last5ns_mean_A"], 2),
+            "md_fnat_mean_8": safe_mean(sub8["fnat_last5ns_mean"], 3),
+            "md_hotspot_occ_mean_8": safe_mean(sub8["hotspot_mean_occ_pct"], 1),
+            "md_bsa_mean_8": safe_mean(sub8["bsa_last5ns_A2"], 1),
+            "md_hbonds_mean_8": safe_mean(sub8["hbonds_mean_per_frame"], 2),
+            "audit_score_mean_8": safe_mean(sub8["audit_composite_score"], 2),
         }
 
     master_json = {
@@ -607,25 +677,29 @@ def main():
             "hotspots": ["Ile54 (A54)", "Tyr56 (A56)", "Met115 (A115)"],
             "disulfide": "Cys40-Cys114",
         },
+        "active_generators": ordered_gens,
         "stage1a_rfd": rfd_stats,
         "stage1b_bc": bc_stats,
+        "stage1c_fm": fm_stats,
         "generator_comparison": gen_summary,
         "correlations": {
             "af2_vs_b2_iptm_spearman": round(float(r_af2_b2), 3),
             "af2_vs_b2_ipsae_spearman": round(float(r_af2_b2_ipsae), 3),
             "b2_vs_af3_ipsae_spearman": round(float(r_b2_af3_ipsae), 3),
+            "per_generator": per_gen_corr,
         },
         "seed_reproducibility": {
             "design_id": "rfd_bb03_seq1",
-            "run1_af3_iptm": float(merged15.loc[merged15["design_id"] == "rfd_bb03_seq1", "af3_iptm"].iloc[0]),
+            "run1_af3_iptm": float(merged15.loc[merged15["design_id"] == "rfd_bb03_seq1", "af3_iptm"].iloc[0]) if (merged15["design_id"] == "rfd_bb03_seq1").any() else None,
             "run2_af3_iptm": float(dup_row["af3_iptm"].iloc[0]) if len(dup_row) else None,
-            "run1_ipsae_min": float(merged15.loc[merged15["design_id"] == "rfd_bb03_seq1", "af3_ipsae_min"].iloc[0]),
+            "run1_ipsae_min": float(merged15.loc[merged15["design_id"] == "rfd_bb03_seq1", "af3_ipsae_min"].iloc[0]) if (merged15["design_id"] == "rfd_bb03_seq1").any() else None,
             "run2_ipsae_min": float(dup_row["af3_ipsae_min"].iloc[0]) if len(dup_row) else None,
         },
         "boltz2_all43": json.loads(b2_full.drop(columns=["boltz_cif"]).to_json(orient="records")),
         "top15_consensus": json.loads(merged15.drop(columns=["cif_path", "boltz_cif"]).to_json(orient="records")),
         "top8_md_ranked": json.loads(master8.drop(columns=["cif_path", "boltz_cif"]).to_json(orient="records")),
         "md_timeseries": md_timeseries,
+        "flow_convergence": flow_convergence,
         "seq_identity_matrix": {
             "ids": ids,
             "matrix": np.round(seq_id_mat * 100.0, 1).tolist(),

@@ -436,7 +436,38 @@ function palette() {
 }
 
 function shortId(id) {
-  return id.replace('bc_PDL1_4zqk_', 'bc_');
+  return id.replace('bc_PDL1_4zqk_', 'bc_').replace('fm_self_', 'fm_');
+}
+
+function genKey(codeOrName) {
+  if (codeOrName === 1 || codeOrName === 'rfdiffusion') return 'rfdiffusion';
+  if (codeOrName === 0 || codeOrName === 'bindcraft') return 'bindcraft';
+  if (codeOrName === 2 || codeOrName === 'flowmatching') return 'flowmatching';
+  return String(codeOrName);
+}
+
+function genColor(codeOrName, p) {
+  const k = genKey(codeOrName);
+  if (k === 'rfdiffusion') return p.c[0];
+  if (k === 'bindcraft') return p.c[1];
+  if (k === 'flowmatching') return p.c[2];
+  return p.c[3];
+}
+
+function genShort(codeOrName) {
+  const k = genKey(codeOrName);
+  if (k === 'rfdiffusion') return 'RFD';
+  if (k === 'bindcraft') return 'BC';
+  if (k === 'flowmatching') return 'FM';
+  return k.slice(0, 3).toUpperCase();
+}
+
+function genFullName(codeOrName) {
+  const k = genKey(codeOrName);
+  if (k === 'rfdiffusion') return 'RFdiffusion + SolubleMPNN';
+  if (k === 'bindcraft') return 'BindCraft';
+  if (k === 'flowmatching') return 'Proteina-Complexa Flow Matching';
+  return k;
 }
 
 function setupCanvas(canvas, cssH) {
@@ -455,15 +486,16 @@ function setupCanvas(canvas, cssH) {
 // ---------------- TAB 1: OVERVIEW ----------------
 function drawOverview() {
   const p = palette();
-  // 1. Grouped Bar Chart: RFdiffusion vs BindCraft
+  // 1. Grouped Bar Chart: Dynamic 2- or 3-Generator Comparison
   const { ctx, w, h } = setupCanvas(document.getElementById('chart-gen-cmp'), 240);
   ctx.clearRect(0, 0, w, h);
+  const activeGens = ['rfdiffusion', 'bindcraft', 'flowmatching'].filter(g => DATA.gen_cmp && DATA.gen_cmp[g]);
   const metrics = [
-    { label: 'AF2 ipTM', rfd: DATA.gen_cmp.rfdiffusion.af2_iptm_mean_43, bc: DATA.gen_cmp.bindcraft.af2_iptm_mean_43, max: 1, fmt: v => v.toFixed(3) },
-    { label: 'B2 ipSAE', rfd: DATA.gen_cmp.rfdiffusion.b2_ipsae_mean_43, bc: DATA.gen_cmp.bindcraft.b2_ipsae_mean_43, max: 1, fmt: v => v.toFixed(3) },
-    { label: 'AF3 ipSAE', rfd: DATA.gen_cmp.rfdiffusion.af3_ipsae_mean_15, bc: DATA.gen_cmp.bindcraft.af3_ipsae_mean_15, max: 1, fmt: v => v.toFixed(3) },
-    { label: 'MD f_nat', rfd: DATA.gen_cmp.rfdiffusion.md_fnat_mean_8, bc: DATA.gen_cmp.bindcraft.md_fnat_mean_8, max: 1, fmt: v => (v*100).toFixed(1)+'%' },
-    { label: 'Audit分/100', rfd: DATA.gen_cmp.rfdiffusion.audit_score_mean_8/100, bc: DATA.gen_cmp.bindcraft.audit_score_mean_8/100, max: 1, fmt: v => (v*100).toFixed(1) },
+    { label: 'AF2 ipTM', key: 'af2_iptm_mean_43', scale: 1, fmt: v => v.toFixed(3) },
+    { label: 'B2 ipSAE', key: 'b2_ipsae_mean_43', scale: 1, fmt: v => v.toFixed(3) },
+    { label: 'AF3 ipSAE', key: 'af3_ipsae_mean_15', scale: 1, fmt: v => v.toFixed(3) },
+    { label: 'MD f_nat', key: 'md_fnat_mean_8', scale: 1, fmt: v => (v*100).toFixed(1)+'%' },
+    { label: 'Audit分/100', key: 'audit_score_mean_8', scale: 0.01, fmt: v => (v*100).toFixed(1) },
   ];
   const pad = { l: 42, r: 16, t: 24, b: 36 };
   const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
@@ -476,20 +508,25 @@ function drawOverview() {
     ctx.fillText((g * 0.25).toFixed(2), pad.l - 6, y + 4);
   }
   const grpW = pw / metrics.length;
-  const barW = Math.min(34, grpW * 0.30);
+  const nG = activeGens.length;
+  const gap = nG >= 3 ? 4 : 6;
+  const barW = Math.min(nG >= 3 ? 24 : 34, (grpW * 0.72 - gap * (nG - 1)) / nG);
   metrics.forEach((m, i) => {
     const cx = pad.l + grpW * (i + 0.5);
-    const h1 = (m.rfd / m.max) * ph, h2 = (m.bc / m.max) * ph;
-    ctx.fillStyle = p.c[0];
-    ctx.fillRect(cx - barW - 3, pad.t + ph - h1, barW, h1);
-    ctx.fillStyle = p.c[1];
-    ctx.fillRect(cx + 3, pad.t + ph - h2, barW, h2);
-
-    ctx.font = '12px monospace'; ctx.textAlign = 'center';
-    ctx.fillStyle = p.fg;
-    ctx.fillText(m.fmt(m.rfd), cx - barW/2 - 3, pad.t + ph - h1 - 5);
-    ctx.fillText(m.fmt(m.bc), cx + barW/2 + 3, pad.t + ph - h2 - 5);
-    ctx.font = '12px sans-serif'; ctx.fillStyle = p.muted;
+    const totalW = nG * barW + (nG - 1) * gap;
+    const startX = cx - totalW / 2;
+    activeGens.forEach((g, gi) => {
+      const raw = (DATA.gen_cmp[g][m.key] || 0) * m.scale;
+      const bh = raw * ph;
+      const bx = startX + gi * (barW + gap);
+      ctx.fillStyle = genColor(g, p);
+      ctx.fillRect(bx, pad.t + ph - bh, barW, bh);
+      ctx.font = nG >= 3 ? '10px monospace' : '12px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = p.fg;
+      ctx.fillText(m.fmt(raw), bx + barW / 2, pad.t + ph - bh - 5);
+    });
+    ctx.font = '12px sans-serif'; ctx.fillStyle = p.muted; ctx.textAlign = 'center';
     ctx.fillText(m.label, cx, h - 12);
   });
 
@@ -570,14 +607,14 @@ function drawScatter() {
   const mdSet = new Set(DATA.top8.map(r => r.id));
   scatterPts = [];
   DATA.b2_43.forEach(row => {
-    const [id, isRfd, af2, b2, b2ip] = row;
+    const [id, genCode, af2, b2, b2ip] = row;
     const yv = mode === 'ipsae' ? b2ip : b2;
     const x = sx(af2), y = sy(yv);
     const inMd = mdSet.has(id);
-    scatterPts.push({ x, y, id, isRfd, af2, b2, b2ip, inMd });
+    scatterPts.push({ x, y, id, isRfd: genCode, af2, b2, b2ip, inMd });
     ctx.beginPath();
     ctx.arc(x, y, inMd ? 6 : 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = isRfd ? p.c[0] : p.c[1];
+    ctx.fillStyle = genColor(genCode, p);
     ctx.globalAlpha = inMd ? 0.95 : 0.65;
     ctx.fill();
     ctx.globalAlpha = 1;
@@ -624,12 +661,12 @@ function drawSlope15() {
 
   const mdSet = new Set(DATA.top8.map(r => r.id));
   DATA.top15.forEach(row => {
-    const [id, isRfd, , af2, b2, , af3, af3ip] = row;
+    const [id, genCode, , af2, b2, , af3, af3ip] = row;
     const vals = [af2, b2, af3, af3ip];
     const inMd = mdSet.has(id);
     ctx.beginPath();
     vals.forEach((v, i) => i === 0 ? ctx.moveTo(xs[i], sy(v)) : ctx.lineTo(xs[i], sy(v)));
-    ctx.strokeStyle = isRfd ? p.c[0] : p.c[1];
+    ctx.strokeStyle = genColor(genCode, p);
     ctx.lineWidth = id === 'rfd_bb49_seq1' ? 3 : (inMd ? 1.8 : 1);
     ctx.globalAlpha = inMd ? 0.9 : 0.35;
     ctx.stroke();
@@ -642,12 +679,12 @@ function renderTop15Table() {
   const mdSet = new Set(DATA.top8.map(r => r.id));
   const sorted = [...DATA.top15].sort((a, b) => top15Asc ? a[top15SortCol] - b[top15SortCol] : b[top15SortCol] - a[top15SortCol]);
   document.querySelector('#tbl-top15 tbody').innerHTML = sorted.map(r => {
-    const [id, isRfd, , af2, b2, b2ip, af3, af3ip, rmsd] = r;
+    const [id, genCode, , af2, b2, b2ip, af3, af3ip, rmsd] = r;
     const inMd = mdSet.has(id);
     const rmsdClass = rmsd > 10 ? 'text-[var(--error)] font-bold' : (rmsd <= 1.2 ? 'text-[var(--success)] font-semibold' : '');
     return `<tr class="${inMd ? 'bg-[var(--background)]/60' : ''}">
       <td class="py-2 pr-3">${inMd ? '<span class="inline-block w-2 h-2 rounded-full mr-1.5" style="background:var(--primary)"></span>' : '<span class="inline-block w-2 h-2 mr-1.5"></span>'}${shortId(id)}</td>
-      <td class="py-2 px-2 font-sans">${isRfd ? 'RFD' : 'BC'}</td>
+      <td class="py-2 px-2 font-sans">${genShort(genCode)}</td>
       <td class="py-2 px-2 text-right">${af2.toFixed(3)}</td>
       <td class="py-2 px-2 text-right">${b2.toFixed(3)}</td>
       <td class="py-2 px-2 text-right">${b2ip.toFixed(3)}</td>
@@ -812,7 +849,7 @@ function draw3D() {
     infoHtml = `
       <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1.5 font-mono">
         <div class="font-sans font-semibold text-sm">#${rec.rank} ${shortId(rec.id)}</div>
-        <div class="text-[var(--muted-foreground)] font-sans">路线：${rec.gen === 'rfdiffusion' ? 'RFdiffusion + SolubleMPNN' : 'BindCraft'} · ${rec.len} aa</div>
+        <div class="text-[var(--muted-foreground)] font-sans">路线：${genFullName(rec.gen)} · ${rec.len} aa</div>
         <div class="pt-1">综合审计分: <span class="text-[var(--primary)] font-bold">${rec.score} / 100</span></div>
         <div>AF3 ipSAE_min: ${rec.af3_ipsae.toFixed(3)}</div>
         <div>AF3↔Boltz-2 RMSD: ${rec.b2_af3_rmsd.toFixed(2)} Å</div>
@@ -896,12 +933,13 @@ function renderParetoTab() {
     const x = sx(r.af3_ipsae), y = sy(r.pose_rmsd);
     const rad = Math.max(6, (r.bsa - 650) / 38);
     ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2);
-    ctx.fillStyle = r.gen === 'rfdiffusion' ? p.c[0] : p.c[1];
+    ctx.fillStyle = genColor(r.gen, p);
     ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1;
     if (r.rank <= 3) { ctx.strokeStyle = p.fg; ctx.lineWidth = 2; ctx.stroke(); }
     ctx.font = '12px monospace'; ctx.fillStyle = p.fg;
     ctx.textAlign = x > w - 110 ? 'right' : 'left';
-    ctx.fillText(`#${r.rank} ${r.gen === 'rfdiffusion' ? r.id.replace('rfd_','') : r.id.split('_')[3]}`, x + (x > w - 110 ? -rad - 4 : rad + 4), y + 4);
+    const shortLbl = r.gen === 'rfdiffusion' ? r.id.replace('rfd_', '') : (r.gen === 'bindcraft' ? r.id.split('_')[3] : shortId(r.id));
+    ctx.fillText(`#${r.rank} ${shortLbl}`, x + (x > w - 110 ? -rad - 4 : rad + 4), y + 4);
   });
 
   // Sequence identity heatmap
@@ -920,15 +958,15 @@ function renderParetoTab() {
       <tbody class="divide-y divide-[var(--border)]">${sRows}</tbody>
     </table>`;
 
-  // Top 8 master table with copy FASTA
+  // Top N master table with copy FASTA
   document.querySelector('#tbl-top8 tbody').innerHTML = DATA.top8.map(r => {
     const flag = r.rank <= 5 ? '<span class="px-1.5 py-0.5 rounded text-xs font-sans bg-[var(--success)]/15 text-[var(--success)]">Tier 1</span>'
-      : (r.rank === 8 ? '<span class="px-1.5 py-0.5 rounded text-xs font-sans bg-[var(--error)]/15 text-[var(--error)]">MD失稳</span>'
+      : (r.fold_rmsd > 3.0 ? '<span class="px-1.5 py-0.5 rounded text-xs font-sans bg-[var(--error)]/15 text-[var(--error)]">MD失稳</span>'
       : '<span class="px-1.5 py-0.5 rounded text-xs font-sans bg-[var(--warning)]/15 text-[var(--warning)]">Tier 2</span>');
     return `<tr>
       <td class="py-2 pr-2 font-bold">${r.rank}</td>
       <td class="py-2 px-2 whitespace-nowrap">${shortId(r.id)} ${flag}</td>
-      <td class="py-2 px-2 font-sans">${r.gen === 'rfdiffusion' ? 'RFD' : 'BC'}</td>
+      <td class="py-2 px-2 font-sans">${genShort(r.gen)}</td>
       <td class="py-2 px-2 text-right font-bold text-[var(--primary)]">${r.score.toFixed(2)}</td>
       <td class="py-2 px-2 text-right">${r.af3_ipsae.toFixed(3)}</td>
       <td class="py-2 px-2 text-right ${r.pose_rmsd > 4 ? 'text-[var(--error)] font-bold' : 'text-[var(--success)]'}">${r.pose_rmsd.toFixed(2)} Å</td>

@@ -1,3 +1,4 @@
+import argparse
 import json
 from pathlib import Path
 import matplotlib
@@ -6,9 +7,8 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 import numpy as np
 
-BASE = Path("/home/antigravity/binder_audit_analysis/final_audit")
-FIG_DIR = Path("/home/antigravity/binder_audit_analysis/local_render_kit/figures")
-FIG_DIR.mkdir(parents=True, exist_ok=True)
+DEFAULT_JSON = Path("/home/antigravity/binder_audit_analysis/final_audit/audit_master_summary.json")
+DEFAULT_FIG_DIR = Path("/home/antigravity/binder_audit_analysis/local_render_kit/figures")
 
 # Publication-grade global styling (Nature/Science clean aesthetic)
 plt.rcParams.update({
@@ -31,12 +31,71 @@ plt.rcParams.update({
 # Colorblind-safe Okabe-Ito inspired palette
 C_RFD = "#0072B2"   # Deep scientific blue
 C_BC = "#E69F00"    # Warm amber/orange
-C_GREEN = "#009E73" # Emerald teal
+C_FM = "#009E73"    # Emerald teal (Stage 1C Flow Matching)
+C_GREEN = "#059669" # Threshold / ideal-zone green
 C_RED = "#D55E00"   # Vermilion alert
 C_PURP = "#CC79A7"  # Muted magenta
 C_GRAY = "#64748B"  # Slate gray
 
-D = json.load(open(BASE / "audit_master_summary.json"))
+GEN_META = {
+    "rfdiffusion": {
+        "label": "RFdiffusion + SolubleMPNN (L4)",
+        "short": "RFD",
+        "axis_label": "RFD\n(L4)",
+        "color": C_RFD,
+        "text_color": C_RFD,
+        "marker": "o",
+    },
+    "bindcraft": {
+        "label": "BindCraft Default (A100)",
+        "short": "BC",
+        "axis_label": "BindCraft\n(A100)",
+        "color": C_BC,
+        "text_color": "#B45309",
+        "marker": "s",
+    },
+    "flowmatching": {
+        "label": "Proteina-Complexa Flow (Self)",
+        "short": "FM",
+        "axis_label": "Complexa\n(Flow)",
+        "color": C_FM,
+        "text_color": "#047857",
+        "marker": "^",
+    },
+}
+
+D = None
+FIG_DIR = DEFAULT_FIG_DIR
+
+
+def get_gen_meta(gen: str) -> dict:
+    return GEN_META.get(gen, {
+        "label": gen,
+        "short": gen[:3].upper(),
+        "axis_label": gen,
+        "color": C_PURP,
+        "text_color": C_PURP,
+        "marker": "D",
+    })
+
+
+def get_active_gens() -> list[str]:
+    gc = D.get("generator_comparison", {})
+    if "active_generators" in D:
+        return [g for g in D["active_generators"] if g in gc]
+    canonical = ["rfdiffusion", "bindcraft", "flowmatching"]
+    return [g for g in canonical if g in gc] + [g for g in gc if g not in canonical]
+
+
+def short_design_id(design_id: str, gen: str) -> str:
+    if gen == "rfdiffusion":
+        return design_id.replace("rfd_", "")
+    if gen == "bindcraft":
+        parts = design_id.split("_")
+        return parts[3] if len(parts) > 3 else design_id.replace("bc_", "")
+    if gen == "flowmatching":
+        return design_id.replace("fm_self_", "fm_")
+    return design_id[:14]
 
 
 def save_fig(fig, stem):
@@ -52,80 +111,114 @@ def save_fig(fig, stem):
 def make_fig1():
     import matplotlib.gridspec as gridspec
 
-    fig = plt.figure(figsize=(14.6, 9.2))
+    gens = get_active_gens()
+    n_gens = len(gens)
+    fig = plt.figure(figsize=(14.8, 9.3))
     outer = gridspec.GridSpec(2, 2, figure=fig, wspace=0.32, hspace=0.36,
                               width_ratios=[1.12, 1.08], height_ratios=[1.0, 1.05])
 
     # ------------------------------------------------------------------
-    # Panel A (Top-Left): Stage 1-3 Grouped Bar Comparison
+    # Panel A (Top-Left): Stage 1-3 Grouped Bar Comparison (2 or 3+ generators)
     # ------------------------------------------------------------------
     ax = fig.add_subplot(outer[0, 0])
     gc = D["generator_comparison"]
     labels = ["AF2\nipTM", "Boltz-2\nipSAE_min", "AF3\nipSAE_min", "MD\nf_nat", "Composite\nScore/100"]
-    rfd_v = [gc["rfdiffusion"]["af2_iptm_mean_43"], gc["rfdiffusion"]["b2_ipsae_mean_43"],
-             gc["rfdiffusion"]["af3_ipsae_mean_15"], gc["rfdiffusion"]["md_fnat_mean_8"],
-             gc["rfdiffusion"]["audit_score_mean_8"] / 100.0]
-    bc_v = [gc["bindcraft"]["af2_iptm_mean_43"], gc["bindcraft"]["b2_ipsae_mean_43"],
-            gc["bindcraft"]["af3_ipsae_mean_15"], gc["bindcraft"]["md_fnat_mean_8"],
-            gc["bindcraft"]["audit_score_mean_8"] / 100.0]
     x = np.arange(len(labels))
-    w = 0.36
-    b1 = ax.bar(x - w/2, rfd_v, w, label="RFdiffusion + SolubleMPNN (L4)", color=C_RFD, edgecolor="white", linewidth=0.8)
-    b2 = ax.bar(x + w/2, bc_v, w, label="BindCraft Default (A100)", color=C_BC, edgecolor="white", linewidth=0.8)
-    for bars in (b1, b2):
+    total_w = 0.76
+    w = total_w / max(n_gens, 1)
+
+    for gi, gen in enumerate(gens):
+        m = get_gen_meta(gen)
+        g = gc[gen]
+        vals = [
+            g.get("af2_iptm_mean_43") or 0.0,
+            g.get("b2_ipsae_mean_43") or 0.0,
+            g.get("af3_ipsae_mean_15") or 0.0,
+            g.get("md_fnat_mean_8") or 0.0,
+            (g.get("audit_score_mean_8") or 0.0) / 100.0,
+        ]
+        offset = (gi - (n_gens - 1) / 2.0) * w
+        bars = ax.bar(x + offset, vals, w * 0.94, label=m["label"], color=m["color"], edgecolor="white", linewidth=0.8)
         for bar in bars:
             h = bar.get_height()
-            ax.text(bar.get_x() + bar.get_width()/2, h + 0.016, f"{h:.2f}", ha="center", va="bottom", fontsize=8.3)
+            if h > 0:
+                ax.text(bar.get_x() + bar.get_width() / 2, h + 0.015, f"{h:.2f}",
+                        ha="center", va="bottom", fontsize=7.6 if n_gens >= 3 else 8.3)
+
     ax.set_xticks(x)
     ax.set_xticklabels(labels, fontsize=9)
-    ax.set_ylim(0, 1.12)
+    ax.set_ylim(0, 1.26 if n_gens >= 3 else 1.15)
     ax.set_ylabel("Mean Normalized Score")
-    ax.set_title("A. RFdiffusion vs BindCraft Across Stages", loc="left", pad=10)
+    title_names = " vs ".join(get_gen_meta(g)["short"] for g in gens)
+    ax.set_title(f"A. {title_names} Across Audit Stages", loc="left", pad=10)
     ax.grid(axis="y", linestyle="--", alpha=0.35)
-    ax.legend(frameon=False, fontsize=8.6, loc="upper right")
+    ax.legend(frameon=False, fontsize=8.1, loc="upper left", ncol=1)
 
     # ------------------------------------------------------------------
     # Panel B (Top-Right): Measured Compute Cost & Backbone Efficiency
-    # Two clean side-by-side linear sub-axes inside outer[0, 1]
     # ------------------------------------------------------------------
     inner_b = gridspec.GridSpecFromSubplotSpec(1, 2, subplot_spec=outer[0, 1], wspace=0.42)
 
-    # B1: Total Compute Burn (Colab Compute Units) with measured GPU-hours
+    cu_entries = [
+        ("rfdiffusion", 3.0, 15, "~3 CU\n(1.5 h L4)", "0.20 CU\n(15 hits · 6m)"),
+        ("bindcraft", 35.0, 10, "~35 CU\n(3.8 h A100*)", "3.50 CU\n(10 hits · 23m)"),
+    ]
+    fm_s1 = D.get("stage1c_fm") or {}
+    if "flowmatching" in gens and fm_s1:
+        tel = fm_s1.get("telemetry") or {}
+        fm_cu = float(tel.get("est_50_designs_colab_cu", 4.5))
+        fm_hrs = float(tel.get("est_50_designs_gpu_hours", 0.5))
+        fm_hits = max(1, int(fm_s1.get("unique_bb_ge_075") or 10))
+        gpu_tag = "A100" if "A100" in str(tel.get("gpu_name", "")) else "L4"
+        fm_cu_hit = fm_cu / fm_hits
+        cu_entries.append((
+            "flowmatching",
+            fm_cu,
+            fm_hits,
+            f"~{fm_cu:.1f} CU\n({fm_hrs:.2f} h {gpu_tag})",
+            f"{fm_cu_hit:.2f} CU\n({fm_hits} hits)",
+        ))
+
+    xs_b = np.arange(len(cu_entries))
+    cols_b = [get_gen_meta(e[0])["color"] for e in cu_entries]
+    lbls_b = [get_gen_meta(e[0])["axis_label"] for e in cu_entries]
+
     ax_b1 = fig.add_subplot(inner_b[0, 0])
-    gens_short = ["RFdiffusion\n(L4 GPU)", "BindCraft\n(A100 GPU)"]
-    cu_total = [3.0, 35.0]  # L4: ~1.5 h x ~2 CU/h = ~3 CU; A100: ~3.8 h x ~9.2 CU/h = ~35 CU (2.66h full trajs + early-stop/relax)
-    bars_b1 = ax_b1.bar([0, 1], cu_total, width=0.52, color=[C_RFD, C_BC], edgecolor="white", linewidth=0.9)
-    ax_b1.text(0, 3.0 + 1.2, "~3 CU\n(1.5 h L4)", ha="center", va="bottom", fontsize=8.4, fontweight="bold", color=C_RFD)
-    ax_b1.text(1, 35.0 + 1.2, "~35 CU\n(3.8 h A100*)", ha="center", va="bottom", fontsize=8.4, fontweight="bold", color="#B45309")
-    ax_b1.set_xticks([0, 1])
-    ax_b1.set_xticklabels(gens_short, fontsize=8.8)
-    ax_b1.set_xlim(-0.58, 1.58)
-    ax_b1.set_ylim(0, 45)
+    cu_vals = [e[1] for e in cu_entries]
+    ax_b1.bar(xs_b, cu_vals, width=0.52, color=cols_b, edgecolor="white", linewidth=0.9)
+    for i, e in enumerate(cu_entries):
+        ax_b1.text(i, e[1] + 1.2, e[3], ha="center", va="bottom",
+                   fontsize=7.8 if len(cu_entries) >= 3 else 8.4, fontweight="bold", color=get_gen_meta(e[0])["text_color"])
+    ax_b1.set_xticks(xs_b)
+    ax_b1.set_xticklabels(lbls_b, fontsize=8.3)
+    ax_b1.set_xlim(-0.58, len(cu_entries) - 0.42)
+    ax_b1.set_ylim(0, max(cu_vals) * 1.32)
     ax_b1.set_ylabel("Est. Total Compute (Colab CU)")
     ax_b1.grid(axis="y", linestyle="--", alpha=0.35)
     ax_b1.set_title("B. Measured Compute Cost & Yield", loc="left", pad=10)
-    ax_b1.text(0.03, 0.95, "*2.66 h full trajs (n=33,\n4.83 min/traj) + relax", transform=ax_b1.transAxes,
-               fontsize=7.3, color=C_GRAY, va="top", ha="left")
+    ax_b1.text(0.03, 0.96, "*BC: 2.66 h full trajs\n(n=33, 4.83m/traj)+relax", transform=ax_b1.transAxes,
+               fontsize=7.1, color=C_GRAY, va="top", ha="left")
 
-    # B2: Cost per Unique High-Confidence Backbone (CU / Unique Hit)
     ax_b2 = fig.add_subplot(inner_b[0, 1])
-    cu_per_hit = [3.0 / 15.0, 35.0 / 10.0]  # 0.20 vs 3.50 CU per unique hit (15 vs 10 backbones)
-    ax_b2.bar([0, 1], cu_per_hit, width=0.50, color=[C_RFD, C_BC], edgecolor="white", linewidth=0.9)
-    ax_b2.text(0, 0.20 + 0.14, "0.20 CU\n(15 hits · 6m)", ha="center", va="bottom", fontsize=8.1, fontweight="bold", color=C_RFD)
-    ax_b2.text(1, 3.50 + 0.14, "3.50 CU\n(10 hits · 23m)", ha="center", va="bottom", fontsize=8.1, fontweight="bold", color="#B45309")
-    ax_b2.annotate("17.5x lower\ncost / backbone", xy=(0.0, 1.15), xytext=(0.10, 2.80),
-                   ha="center", fontsize=8.1, fontweight="bold", color=C_GREEN,
-                   bbox=dict(boxstyle="round,pad=0.3", fc="#ECFDF5", ec=C_GREEN, lw=0.9),
-                   arrowprops=dict(arrowstyle="->", color=C_GREEN, lw=1.2))
-    ax_b2.set_xticks([0, 1])
-    ax_b2.set_xticklabels(gens_short, fontsize=8.8)
-    ax_b2.set_xlim(-0.58, 1.58)
-    ax_b2.set_ylim(0, 4.55)
+    cu_per_hit = [e[1] / max(e[2], 1) for e in cu_entries]
+    ax_b2.bar(xs_b, cu_per_hit, width=0.50, color=cols_b, edgecolor="white", linewidth=0.9)
+    for i, e in enumerate(cu_entries):
+        ax_b2.text(i, cu_per_hit[i] + 0.14, e[4], ha="center", va="bottom",
+                   fontsize=7.6 if len(cu_entries) >= 3 else 8.1, fontweight="bold", color=get_gen_meta(e[0])["text_color"])
+    if len(cu_entries) == 2:
+        ax_b2.annotate("17.5x lower\ncost / backbone", xy=(0.0, 1.15), xytext=(0.10, 2.80),
+                       ha="center", fontsize=8.1, fontweight="bold", color=C_GREEN,
+                       bbox=dict(boxstyle="round,pad=0.3", fc="#ECFDF5", ec=C_GREEN, lw=0.9),
+                       arrowprops=dict(arrowstyle="->", color=C_GREEN, lw=1.2))
+    ax_b2.set_xticks(xs_b)
+    ax_b2.set_xticklabels(lbls_b, fontsize=8.3)
+    ax_b2.set_xlim(-0.58, len(cu_entries) - 0.42)
+    ax_b2.set_ylim(0, max(cu_per_hit) * 1.32)
     ax_b2.set_ylabel("Compute Cost / Unique Hit (CU)")
     ax_b2.grid(axis="y", linestyle="--", alpha=0.35)
 
     # ------------------------------------------------------------------
-    # Panel C (Bottom-Left): BindCraft Filter Bottleneck (Outer Left Margin!)
+    # Panel C (Bottom-Left): BindCraft Filter Bottleneck
     # ------------------------------------------------------------------
     ax = fig.add_subplot(outer[1, 0])
     fails = [
@@ -156,7 +249,7 @@ def make_fig1():
     ax.axvspan(-1.82, 0.0, ymin=0, ymax=0.36, color=C_GREEN, alpha=0.08)
     ax.axvline(0.0, color=C_RED, linestyle=":", linewidth=1.1, alpha=0.7)
     ax.axhline(25.0, color=C_BC, linestyle=":", linewidth=1.1, alpha=0.7)
-    offsets_c = {
+    default_offsets = {
         1: (-0.88, 34.8),
         2: (-0.72, 43.5),
         3: (-0.36, 12.2),
@@ -166,15 +259,21 @@ def make_fig1():
         7: (0.04, 53.0),
         8: (-1.35, 13.5),
     }
-    for r in D["top8_md_ranked"]:
-        ala = 100.0 * r["sequence"].count("A") / len(r["sequence"])
+    md_rows = D["top8_md_ranked"]
+    for idx_r, r in enumerate(md_rows):
+        ala = r.get("ala_pct", 100.0 * r["sequence"].count("A") / len(r["sequence"]))
         gr = r["gravy"]
-        col = C_RFD if r["generator"] == "rfdiffusion" else C_BC
-        ax.scatter(gr, ala, s=110, color=col, edgecolor="black", linewidth=0.95, zorder=4)
-        tx, ty = offsets_c[r["final_rank"]]
+        m = get_gen_meta(r["generator"])
+        ax.scatter(gr, ala, s=110, color=m["color"], marker=m["marker"], edgecolor="black", linewidth=0.95, zorder=4)
+        rank = r["final_rank"]
+        if len(md_rows) == 8 and rank in default_offsets:
+            tx, ty = default_offsets[rank]
+        else:
+            tx = gr + (0.08 if idx_r % 2 == 0 else -0.42)
+            ty = ala + (3.2 if idx_r % 2 == 0 else -4.2)
         ax.annotate(
-            f"#{r['final_rank']} ({'RFD' if r['generator']=='rfdiffusion' else 'BC'})",
-            (gr, ala), xytext=(tx, ty), fontsize=8.4, fontweight="bold",
+            f"#{rank} ({m['short']})",
+            (gr, ala), xytext=(tx, ty), fontsize=8.2, fontweight="bold",
             arrowprops=dict(arrowstyle="-", color="#94A3B8", lw=0.75),
         )
     ax.text(-1.74, 18.2, "Ideal Soluble\nLow-Ala Zone", fontsize=8.5, color=C_GREEN, fontweight="bold")
@@ -183,7 +282,7 @@ def make_fig1():
     ax.set_ylim(-3, 59)
     ax.set_xlabel("Kyte–Doolittle GRAVY (More Negative = More Soluble)")
     ax.set_ylabel("Alanine Composition (%)")
-    ax.set_title("D. Solubility & Poly-Ala Bias (Top 8 MD)", loc="left", pad=10)
+    ax.set_title(f"D. Solubility & Poly-Ala Bias (Top {len(md_rows)} MD)", loc="left", pad=10)
     ax.grid(True, linestyle="--", alpha=0.3)
 
     save_fig(fig, "fig1_generator_benchmark")
@@ -193,76 +292,90 @@ def make_fig1():
 # FIG 2: Orthogonal Validation Drop-off & Cross-Model Pose Consistency
 # ==============================================================================
 def make_fig2():
-    fig, axes = plt.subplots(1, 2, figsize=(14.2, 5.2), gridspec_kw={"width_ratios": [1.05, 1.15]})
+    gens = get_active_gens()
+    b2_rows = D["boltz2_all43"]
+    md_rows = D["top8_md_ranked"]
+    t15 = sorted(D["top15_consensus"], key=lambda r: r["af3_ipsae_min"])
+
+    fig, axes = plt.subplots(1, 2, figsize=(14.4, max(5.2, 0.34 * len(t15))), gridspec_kw={"width_ratios": [1.05, 1.15]})
     fig.subplots_adjust(wspace=0.38)
 
-    # Panel A: AF2 ipTM vs Boltz-2 Dunbrack ipSAE_min (n=43)
+    # Panel A: AF2 ipTM vs Boltz-2 Dunbrack ipSAE_min
     ax = axes[0]
-    md_ids = {r["design_id"] for r in D["top8_md_ranked"]}
-    for r in D["boltz2_all43"]:
-        is_rfd = r["generator"] == "rfdiffusion"
+    md_ids = {r["design_id"] for r in md_rows}
+    gen_counts = {g: 0 for g in gens}
+    for r in b2_rows:
+        g = r["generator"]
+        gen_counts[g] = gen_counts.get(g, 0) + 1
+        m = get_gen_meta(g)
         in_md = r["design_id"] in md_ids
         ax.scatter(
             r["af2_iptm"], r["boltz_ipsae_min"],
-            s=95 if in_md else 48,
-            color=C_RFD if is_rfd else C_BC,
-            alpha=0.95 if in_md else 0.55,
+            s=95 if in_md else 50,
+            color=m["color"],
+            marker=m["marker"],
+            alpha=0.95 if in_md else 0.58,
             edgecolor="black" if in_md else "white",
             linewidth=1.1 if in_md else 0.5,
             zorder=4 if in_md else 2,
         )
-    ax.scatter([], [], s=70, color=C_RFD, label="RFdiffusion (n=25)")
-    ax.scatter([], [], s=70, color=C_BC, label="BindCraft (n=18)")
-    ax.scatter([], [], s=90, facecolors="none", edgecolor="black", linewidth=1.2, label="Selected for 10 ns MD (n=8)")
+    for g in gens:
+        m = get_gen_meta(g)
+        ax.scatter([], [], s=70, color=m["color"], marker=m["marker"], label=f"{m['short']} (n={gen_counts.get(g, 0)})")
+    ax.scatter([], [], s=90, facecolors="none", edgecolor="black", linewidth=1.2, label=f"Selected for 10 ns MD (n={len(md_rows)})")
 
-    b2_map = {r["design_id"]: r for r in D["boltz2_all43"]}
-    p1 = b2_map["rfd_bb49_seq1"]
-    ax.annotate("#1 rfd_bb49_seq1\n(B2 ipSAE=0.897)", (p1["af2_iptm"], p1["boltz_ipsae_min"]),
-                xytext=(0.745, 0.915), fontsize=8.5, fontweight="bold", color=C_RFD,
-                arrowprops=dict(arrowstyle="->", color=C_RFD, lw=1.1))
-    p_drop = b2_map["bc_PDL1_4zqk_l65_s963251_mpnn4"]
-    ax.annotate(f"BindCraft AF2 #1 Trap!\nAF2 0.86 → B2 ipSAE {p_drop['boltz_ipsae_min']:.2f}",
-                (p_drop["af2_iptm"], p_drop["boltz_ipsae_min"]),
-                xytext=(0.685, 0.55), fontsize=8.5, fontweight="bold", color=C_RED,
-                arrowprops=dict(arrowstyle="->", color=C_RED, lw=1.2))
-    p_res = b2_map["bc_PDL1_4zqk_l65_s810476_mpnn1"]
-    ax.annotate("Low-AF2 Rescue (#5)\nAF2 0.68 → MD 1.39 Å", (p_res["af2_iptm"], p_res["boltz_ipsae_min"]),
-                xytext=(0.635, 0.715), fontsize=8.5, fontweight="bold", color=C_GREEN,
-                arrowprops=dict(arrowstyle="->", color=C_GREEN, lw=1.2))
+    b2_map = {r["design_id"]: r for r in b2_rows}
+    if "rfd_bb49_seq1" in b2_map:
+        p1 = b2_map["rfd_bb49_seq1"]
+        ax.annotate("#1 rfd_bb49_seq1\n(B2 ipSAE=0.897)", (p1["af2_iptm"], p1["boltz_ipsae_min"]),
+                    xytext=(0.745, 0.915), fontsize=8.4, fontweight="bold", color=C_RFD,
+                    arrowprops=dict(arrowstyle="->", color=C_RFD, lw=1.1))
+    if "bc_PDL1_4zqk_l65_s963251_mpnn4" in b2_map:
+        p_drop = b2_map["bc_PDL1_4zqk_l65_s963251_mpnn4"]
+        ax.annotate(f"BindCraft AF2 #1 Trap!\nAF2 0.86 → B2 ipSAE {p_drop['boltz_ipsae_min']:.2f}",
+                    (p_drop["af2_iptm"], p_drop["boltz_ipsae_min"]),
+                    xytext=(0.685, 0.55), fontsize=8.4, fontweight="bold", color=C_RED,
+                    arrowprops=dict(arrowstyle="->", color=C_RED, lw=1.2))
+    if "bc_PDL1_4zqk_l65_s810476_mpnn1" in b2_map:
+        p_res = b2_map["bc_PDL1_4zqk_l65_s810476_mpnn1"]
+        ax.annotate("Low-AF2 Rescue (#5)\nAF2 0.68 → MD 1.39 Å", (p_res["af2_iptm"], p_res["boltz_ipsae_min"]),
+                    xytext=(0.635, 0.715), fontsize=8.4, fontweight="bold", color=C_GREEN,
+                    arrowprops=dict(arrowstyle="->", color=C_GREEN, lw=1.2))
 
-    ax.text(0.635, 0.405, f"Spearman r = {D['correlations']['af2_vs_b2_ipsae_spearman']:.3f} (n=43)\nAF2 ipTM vs B2 ipTM r = {D['correlations']['af2_vs_b2_iptm_spearman']:.3f}",
-            fontsize=8.3, bbox=dict(boxstyle="round,pad=0.35", facecolor="#F8FAFC", edgecolor="#CBD5E1"))
-    ax.set_xlim(0.625, 0.885)
-    ax.set_ylim(0.38, 0.965)
+    ax.text(0.635, 0.405,
+            f"Spearman r = {D['correlations']['af2_vs_b2_ipsae_spearman']:.3f} (n={len(b2_rows)})\n"
+            f"AF2 ipTM vs B2 ipTM r = {D['correlations']['af2_vs_b2_iptm_spearman']:.3f}",
+            fontsize=8.2, bbox=dict(boxstyle="round,pad=0.35", facecolor="#F8FAFC", edgecolor="#CBD5E1"))
+    ax.set_xlim(min(0.625, min(r["af2_iptm"] for r in b2_rows) - 0.02), max(0.885, max(r["af2_iptm"] for r in b2_rows) + 0.02))
+    ax.set_ylim(min(0.38, min(r["boltz_ipsae_min"] for r in b2_rows) - 0.03), 0.965)
     ax.set_xlabel("Stage 1 AlphaFold2 ipTM")
     ax.set_ylabel("Stage 2A Boltz-2 Dunbrack ipSAE_min")
     ax.set_title("A. Orthogonal Audit Catches AF2 Over-Optimization", loc="left", pad=10)
     ax.grid(True, linestyle="--", alpha=0.3)
-    ax.legend(frameon=False, fontsize=8.3, loc="lower right")
+    ax.legend(frameon=False, fontsize=8.2, loc="lower right")
 
-    # Panel B: Top 15 AF3 vs Boltz-2 Pose RMSD & AF3 ipSAE_min
+    # Panel B: Top N AF3 vs Boltz-2 Pose RMSD & AF3 ipSAE_min
     ax = axes[1]
-    t15 = sorted(D["top15_consensus"], key=lambda r: r["af3_ipsae_min"])
     y = np.arange(len(t15))
     rmsds = [r["af3_vs_boltz2_pose_rmsd_A"] for r in t15]
     rmsds_disp = [min(v, 7.2) for v in rmsds]
-    cols = [C_RED if v > 4.0 else (C_GREEN if v <= 1.5 else C_RFD) for v in rmsds]
+    cols = [C_RED if v > 4.0 else (C_GREEN if v <= 1.5 else get_gen_meta(r["generator"])["color"]) for r, v in zip(t15, rmsds)]
     ax.barh(y, rmsds_disp, color=cols, height=0.64, alpha=0.88)
     ax.axvline(2.0, color=C_GREEN, linestyle="--", linewidth=1.1, alpha=0.8)
-    ax.text(2.12, 14.55, "2.0 Å Consensus Cutoff", fontsize=8.2, color=C_GREEN, fontweight="bold", va="bottom")
+    ax.text(2.12, len(t15) - 0.45, "2.0 Å Consensus Cutoff", fontsize=8.2, color=C_GREEN, fontweight="bold", va="bottom")
     for i, r in enumerate(t15):
         v = r["af3_vs_boltz2_pose_rmsd_A"]
         lbl = f"{v:.2f} Å  (POSE FLIP!)" if v > 10 else f"{v:.2f} Å  (ipSAE {r['af3_ipsae_min']:.3f})"
         ax.text(min(v, 7.2) + 0.16, i, lbl, va="center", fontsize=8,
                 fontweight="bold" if (v > 10 or v <= 0.8) else "normal",
                 color=C_RED if v > 10 else "#1E293B")
-    short_names = [r["design_id"].replace("bc_PDL1_4zqk_", "bc_") for r in t15]
+    short_names = [r["design_id"].replace("bc_PDL1_4zqk_", "bc_").replace("fm_self_", "fm_") for r in t15]
     ax.set_yticks(y)
     ax.set_yticklabels(short_names, fontsize=8.2, family="monospace")
     ax.set_xlim(0, 11.6)
-    ax.set_ylim(-0.7, 15.2)
+    ax.set_ylim(-0.7, len(t15) + 0.2)
     ax.set_xlabel("AF3 vs Boltz-2 Inter-Model Binder Pose RMSD (Å)")
-    ax.set_title("B. Top 15 Cross-Model Pose Agreement (Sorted by AF3 ipSAE)", loc="left", pad=10)
+    ax.set_title(f"B. Top {len(t15)} Cross-Model Pose Agreement (Sorted by AF3 ipSAE)", loc="left", pad=10)
     ax.grid(axis="x", linestyle="--", alpha=0.3)
 
     save_fig(fig, "fig2_orthogonal_validation")
@@ -272,43 +385,53 @@ def make_fig2():
 # FIG 3: 10 ns PBC-Corrected OpenMM MD Trajectories & Hotspot Barcodes
 # ==============================================================================
 def make_fig3():
-    fig, axes = plt.subplots(1, 2, figsize=(15.4, 5.5), gridspec_kw={"width_ratios": [1.18, 1.0]})
+    md_rows = D["top8_md_ranked"]
+    n_md = len(md_rows)
+    fig, axes = plt.subplots(1, 2, figsize=(15.4, max(5.5, 0.68 * n_md)), gridspec_kw={"width_ratios": [1.18, 1.0]})
     fig.subplots_adjust(wspace=0.42)
 
     # Panel A: 10 ns Pose RMSD trajectories
     ax = axes[0]
-    line_cols = [C_RFD, "#0284C7", C_GREEN, C_BC, "#8B5CF6", "#64748B", "#94A3B8", C_RED]
-    for idx, r in enumerate(D["top8_md_ranked"]):
+    line_cols = [C_RFD, "#0284C7", C_FM, C_BC, "#8B5CF6", "#64748B", "#94A3B8", C_RED, "#0EA5E9", "#14B8A6", "#F59E0B", "#EC4899"]
+    max_rmsd = 0.0
+    for idx, r in enumerate(md_rows):
         ts = D["md_timeseries"][r["design_id"]]
         t = np.array(ts["time_ns"])
         y = np.array(ts["pose_rmsd_A"])
-        lw = 2.3 if r["final_rank"] in (1, 2, 3, 8) else 1.4
-        alpha = 0.95 if r["final_rank"] in (1, 2, 3, 5, 8) else 0.65
-        lbl = f"#{r['final_rank']} {r['design_id'].replace('bc_PDL1_4zqk_', 'bc_')} ({r['pose_rmsd_last5ns_mean_A']:.2f} Å)"
-        ax.plot(t, y, color=line_cols[idx], lw=lw, alpha=alpha, label=lbl)
+        max_rmsd = max(max_rmsd, float(y.max()))
+        is_unfold = r["binder_fold_rmsd_last5ns_A"] > 3.0
+        lw = 2.3 if (r["final_rank"] <= 3 or is_unfold) else 1.4
+        alpha = 0.95 if (r["final_rank"] <= 5 or is_unfold) else 0.65
+        lbl = f"#{r['final_rank']} {r['design_id'].replace('bc_PDL1_4zqk_', 'bc_').replace('fm_self_', 'fm_')} ({r['pose_rmsd_last5ns_mean_A']:.2f} Å)"
+        ax.plot(t, y, color=line_cols[idx % len(line_cols)], lw=lw, alpha=alpha, label=lbl)
 
     ax.axhline(2.5, color=C_GREEN, linestyle="--", lw=1.1, alpha=0.8)
     ax.text(0.2, 2.66, "2.5 Å Stable Threshold", fontsize=8.3, color=C_GREEN, fontweight="bold")
     ax.axvspan(5.0, 10.0, color="#94A3B8", alpha=0.08)
-    ax.text(7.5, 7.15, "Equilibrated Window (5–10 ns)", ha="center", fontsize=8.3, color=C_GRAY)
-    ax.annotate("#8 Fold Unfolding (Fold RMSD 4.04 Å)", (7.6, 5.65), xytext=(5.15, 6.52),
-                fontsize=8.3, fontweight="bold", color=C_RED,
-                arrowprops=dict(arrowstyle="->", color=C_RED, lw=1.1))
+    ymax = max(7.55, max_rmsd * 1.12)
+    ax.text(7.5, ymax * 0.94, "Equilibrated Window (5–10 ns)", ha="center", fontsize=8.3, color=C_GRAY)
+    for r in md_rows:
+        if r["binder_fold_rmsd_last5ns_A"] > 3.0:
+            ax.annotate(f"#{r['final_rank']} Fold Unfolding (Fold RMSD {r['binder_fold_rmsd_last5ns_A']:.2f} Å)",
+                        (7.6, min(r["pose_rmsd_last5ns_mean_A"] + 0.25, ymax - 0.8)),
+                        xytext=(4.95, ymax * 0.85),
+                        fontsize=8.2, fontweight="bold", color=C_RED,
+                        arrowprops=dict(arrowstyle="->", color=C_RED, lw=1.1))
+            break
 
     ax.set_xlim(0, 10)
-    ax.set_ylim(0, 7.55)
+    ax.set_ylim(0, ymax)
     ax.set_xlabel("Simulation Time (ns) — OpenMM 8+ Explicit TIP3P Solvent, 300.9 K")
     ax.set_ylabel("Binder Pose Cα RMSD (Å, Target-Aligned)")
-    ax.set_title("A. 10 ns PBC-Corrected Binding Pose Stability (n=8)", loc="left", pad=10)
+    ax.set_title(f"A. 10 ns PBC-Corrected Binding Pose Stability (n={n_md})", loc="left", pad=10)
     ax.grid(True, linestyle="--", alpha=0.3)
-    ax.legend(frameon=True, facecolor="white", framealpha=0.94, fontsize=7.6, loc="upper left", ncol=1)
+    ax.legend(frameon=True, facecolor="white", framealpha=0.94, fontsize=7.4, loc="upper left", ncol=1)
 
     # Panel B: Hotspot Contact Persistence Barcodes (Ile54, Tyr56, Met115)
     ax = axes[1]
-    top8 = D["top8_md_ranked"]
     y_cursor = 0
     yticks, ylabels = [], []
-    for r in reversed(top8):
+    for r in reversed(md_rows):
         bc = D["md_timeseries"][r["design_id"]]["hotspot_barcode"]
         for hi, hs in enumerate(["A115", "A56", "A54"]):
             arr = np.array(bc[hs])[None, :]
@@ -317,7 +440,7 @@ def make_fig3():
                       extent=[0, 10, y0, y0 + 0.21], interpolation="nearest")
             ax.text(-0.20, y0 + 0.10, hs, ha="right", va="center", fontsize=6.8, color=C_GRAY, family="monospace")
         yticks.append(y_cursor + 0.36)
-        ylabels.append(f"#{r['final_rank']} {r['design_id'].replace('bc_PDL1_4zqk_', 'bc_')[:14]}")
+        ylabels.append(f"#{r['final_rank']} {r['design_id'].replace('bc_PDL1_4zqk_', 'bc_').replace('fm_self_', 'fm_')[:14]}")
         ax.text(10.18, y_cursor + 0.36, f"{r['hotspot_mean_occ_pct']:.0f}% | BSA {r['bsa_last5ns_A2']:.0f}Å²",
                 va="center", fontsize=7.8, family="monospace", color="#1E293B")
         y_cursor += 1.05
@@ -339,14 +462,18 @@ def make_fig3():
 # FIG 4: Pareto Wet-Lab Selection & Sequence Diversity Matrix
 # ==============================================================================
 def make_fig4():
-    fig, axes = plt.subplots(1, 2, figsize=(13.8, 5.1), gridspec_kw={"width_ratios": [1.15, 1.0]})
+    gens = get_active_gens()
+    md_rows = D["top8_md_ranked"]
+    n_md = len(md_rows)
+
+    fig, axes = plt.subplots(1, 2, figsize=(13.8, 5.2), gridspec_kw={"width_ratios": [1.15, 1.0]})
     fig.subplots_adjust(wspace=0.30)
 
     # Panel A: Pareto Frontier (AF3 ipSAE_min vs MD Pose RMSD, bubble size = BSA)
     ax = axes[0]
-    rect = patches.Rectangle((0.66, 0.5), 0.155, 2.45, facecolor=C_GREEN, alpha=0.08, edgecolor=C_GREEN, linestyle="--", lw=1.0)
+    rect = patches.Rectangle((0.66, 0.5), 0.17, 2.45, facecolor=C_GREEN, alpha=0.08, edgecolor=C_GREEN, linestyle="--", lw=1.0)
     ax.add_patch(rect)
-    ax.text(0.664, 0.62, "Tier-1 Wet-Lab Sweet Spot\n(AF3 ipSAE ≥ 0.66 & MD Pose < 2.9 Å)", fontsize=8.3, color=C_GREEN, fontweight="bold")
+    ax.text(0.664, 0.62, "Tier-1 Wet-Lab Sweet Spot\n(AF3 ipSAE ≥ 0.66 & MD Pose < 2.9 Å)", fontsize=8.2, color=C_GREEN, fontweight="bold")
 
     pareto_offsets = {
         1: (0.768, 2.08),
@@ -358,53 +485,146 @@ def make_fig4():
         7: (0.713, 2.38),
         8: (0.695, 5.38),
     }
-    for r in D["top8_md_ranked"]:
+    for idx_r, r in enumerate(md_rows):
         x = r["af3_ipsae_min"]
         y = r["pose_rmsd_last5ns_mean_A"]
-        sz = (r["bsa_last5ns_A2"] - 550) * 0.72
-        col = C_RFD if r["generator"] == "rfdiffusion" else C_BC
-        ax.scatter(x, y, s=sz, color=col, alpha=0.88,
+        sz = max(60.0, (r["bsa_last5ns_A2"] - 550) * 0.72)
+        m = get_gen_meta(r["generator"])
+        ax.scatter(x, y, s=sz, color=m["color"], marker=m["marker"], alpha=0.88,
                    edgecolor="black" if r["final_rank"] <= 3 else "#334155",
                    linewidth=1.8 if r["final_rank"] <= 3 else 0.9, zorder=4)
-        short = f"#{r['final_rank']} " + (r["design_id"].replace("rfd_", "") if r["generator"] == "rfdiffusion" else r["design_id"].split("_")[3])
-        tx, ty = pareto_offsets[r["final_rank"]]
-        ax.annotate(short, (x, y), xytext=(tx, ty), fontsize=8.5, fontweight="bold")
+        short = f"#{r['final_rank']} {short_design_id(r['design_id'], r['generator'])}"
+        if n_md == 8 and r["final_rank"] in pareto_offsets:
+            tx, ty = pareto_offsets[r["final_rank"]]
+        else:
+            tx = x + 0.006
+            ty = y + (0.25 if idx_r % 2 == 0 else -0.35)
+        ax.annotate(short, (x, y), xytext=(tx, ty), fontsize=8.3, fontweight="bold")
 
-    ax.scatter([], [], s=110, color=C_RFD, edgecolor="black", label="RFdiffusion (Bubble Size = BSA)")
-    ax.scatter([], [], s=110, color=C_BC, edgecolor="black", label="BindCraft (Bold Ring = Top 3 Pareto)")
-    ax.set_xlim(0.645, 0.822)
-    ax.set_ylim(0.4, 6.0)
+    for g in gens:
+        m = get_gen_meta(g)
+        ax.scatter([], [], s=100, color=m["color"], marker=m["marker"], edgecolor="black", label=f"{m['short']} (Size = BSA)")
+    ax.set_xlim(min(0.645, min(r["af3_ipsae_min"] for r in md_rows) - 0.02), max(0.822, max(r["af3_ipsae_min"] for r in md_rows) + 0.03))
+    ax.set_ylim(0.4, max(6.0, max(r["pose_rmsd_last5ns_mean_A"] for r in md_rows) + 0.6))
     ax.set_xlabel("AF3 Dunbrack ipSAE_min (Higher = Stronger Consensus)")
     ax.set_ylabel("10 ns MD Pose RMSD, Last 5 ns (Å, Lower = More Stable)")
     ax.set_title("A. Multi-Objective Pareto Frontier for Wet-Lab Selection", loc="left", pad=10)
     ax.grid(True, linestyle="--", alpha=0.3)
-    ax.legend(frameon=False, fontsize=8.3, loc="upper right")
+    ax.legend(frameon=False, fontsize=8.2, loc="upper right")
 
-    # Panel B: 8x8 Pairwise Sequence Identity Matrix
+    # Panel B: NxN Pairwise Sequence Identity Matrix
     ax = axes[1]
     mat = np.array(D["seq_identity_matrix"]["matrix"])
+    n_seq = len(mat)
     im = ax.imshow(mat, cmap="YlGnBu", vmin=0, vmax=60)
-    ids = [f"#{i+1} " + ("RFD" if "rfd" in s else "BC ") for i, s in enumerate(D["seq_identity_matrix"]["ids"])]
-    ax.set_xticks(range(8))
-    ax.set_yticks(range(8))
-    ax.set_xticklabels(ids, rotation=45, ha="right", fontsize=8.3, family="monospace")
-    ax.set_yticklabels(ids, fontsize=8.3, family="monospace")
-    for i in range(8):
-        for j in range(8):
+    gen_by_id = {r["design_id"]: r["generator"] for r in md_rows}
+    ids = [f"#{i+1} {get_gen_meta(gen_by_id.get(s, 'rfdiffusion'))['short']}" for i, s in enumerate(D["seq_identity_matrix"]["ids"])]
+    ax.set_xticks(range(n_seq))
+    ax.set_yticks(range(n_seq))
+    ax.set_xticklabels(ids, rotation=45, ha="right", fontsize=8.2, family="monospace")
+    ax.set_yticklabels(ids, fontsize=8.2, family="monospace")
+    for i in range(n_seq):
+        for j in range(n_seq):
             val = mat[i, j]
-            ax.text(j, i, f"{val:.0f}", ha="center", va="center", fontsize=8,
+            ax.text(j, i, f"{val:.0f}", ha="center", va="center", fontsize=7.6 if n_seq > 8 else 8.0,
                     color="white" if val >= 35 else "#0F172A",
                     fontweight="bold" if i == j else "normal")
     cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
     cbar.set_label("Global Sequence Identity (%)", fontsize=9)
-    ax.set_title("B. Top 8 Pairwise Sequence Diversity (<19% Cross-Generator)", loc="left", pad=10)
+    ax.set_title(f"B. Top {n_seq} Pairwise Sequence Diversity", loc="left", pad=10)
 
     save_fig(fig, "fig4_pareto_wetlab_shortlist")
 
 
-if __name__ == "__main__":
+# ==============================================================================
+# FIG 5 (NEW): Flow Matching ODE Mechanics & Poly-Ala Causal Ablation
+# ==============================================================================
+def make_fig5_flow_matching():
+    fm_s1 = D.get("stage1c_fm")
+    flow_conv = D.get("flow_convergence") or {}
+    if not fm_s1 and not flow_conv:
+        return
+
+    fig, axes = plt.subplots(1, 2, figsize=(14.6, 5.1), gridspec_kw={"width_ratios": [1.10, 1.0]})
+    fig.subplots_adjust(wspace=0.40)
+
+    # Panel A: Flow Matching Fold Convergence & Sequence Crystallization Curve
+    ax = axes[0]
+    if flow_conv:
+        tag = next(iter(flow_conv.keys()))
+        conv = flow_conv[tag]
+        frames = conv["frames"]
+        t_arr = [f["t_ca"] for f in frames]
+        rmsd_xt = [f["ca_rmsd_Xt_to_final_A"] for f in frames]
+        rmsd_x1 = [f["ca_rmsd_x1hat_to_final_A"] for f in frames]
+        seq_cryst = [f["seq_crystallization_x1hat_pct"] for f in frames]
+
+        ax.plot(t_arr, rmsd_xt, color=C_RFD, lw=2.2, label="Live State $X_t$ RMSD to $X_1$ (Å)")
+        ax.plot(t_arr, rmsd_x1, color=C_FM, lw=2.2, ls="--", label="Clean Pred $\\hat{X}_1(X_t,t)$ RMSD (Å)")
+        ax.set_xlabel("Flow Time $t$ (0 = Gaussian Prior → 1 = All-Atom Binder)")
+        ax.set_ylabel("Binder Cα RMSD to Final $X_1$ (Å)")
+        ax.grid(True, linestyle="--", alpha=0.3)
+
+        ax2 = ax.twinx()
+        ax2.spines["top"].set_visible(False)
+        ax2.plot(t_arr, seq_cryst, color=C_BC, lw=2.2, label="Sequence Crystallization (%)")
+        ax2.set_ylabel("$\\hat{X}_1$ Sequence Match to Final (%)", color="#B45309")
+        ax2.set_ylim(0, 108)
+
+        tort = conv.get("path_tortuosity_ratio", np.nan)
+        ax.set_title(f"A. Flow Convergence & Seq Crystallization (Tortuosity={tort:.2f})", loc="left", pad=10, fontsize=10.6)
+        l1, lb1 = ax.get_legend_handles_labels()
+        l2, lb2 = ax2.get_legend_handles_labels()
+        ax.legend(l1 + l2, lb1 + lb2, frameon=True, facecolor="white", framealpha=0.92, fontsize=8.0, loc="center right")
+    else:
+        ax.text(0.5, 0.5, "No flow_convergence JSON found", ha="center", va="center", color=C_GRAY)
+        ax.set_title("A. All-Atom Flow Convergence", loc="left", pad=10)
+
+    # Panel B: Poly-Ala Causal Ablation (Same Flow Backbones: Self vs SolubleMPNN T=0.1)
+    ax = axes[1]
+    abl = (fm_s1 or {}).get("mpnn_ablation")
+    if abl and abl.get("self_ala_series") and abl.get("mpnn_ala_series"):
+        s_ala = abl["self_ala_series"]
+        s_gr = abl["self_gravy_series"]
+        m_ala = abl["mpnn_ala_series"]
+        m_gr = abl["mpnn_gravy_series"]
+        ax.axvspan(-1.85, 0.0, ymin=0, ymax=0.40, color=C_GREEN, alpha=0.08)
+        ax.axhline(25.0, color=C_BC, ls=":", lw=1.1)
+        ax.axvline(0.0, color=C_RED, ls=":", lw=1.1)
+        ax.scatter(s_gr, s_ala, color=C_FM, marker="^", edgecolor="black", s=62, alpha=0.85,
+                   label=f"Complexa-Self (Mean Ala {np.mean(s_ala):.1f}%)")
+        ax.scatter(m_gr, m_ala, color=C_RFD, marker="o", edgecolor="black", s=54, alpha=0.72,
+                   label=f"Same BBs + SolubleMPNN T=0.1 (Mean Ala {np.mean(m_ala):.1f}%)")
+        ax.set_xlabel("Kyte–Doolittle GRAVY (More Negative = More Soluble)")
+        ax.set_ylabel("Alanine Composition (%)")
+        ax.set_title("B. Causal Ablation: Co-Design vs Decoupled SolubleMPNN", loc="left", pad=10)
+        ax.legend(frameon=False, fontsize=8.2, loc="upper left")
+        ax.grid(True, ls="--", alpha=0.3)
+    else:
+        ax.text(0.5, 0.5, "Run Stage 1C with RUN_MPNN_ABLATION=True\nto populate Poly-Ala Causal Ablation", ha="center", va="center", color=C_GRAY)
+        ax.set_title("B. Poly-Ala Causal Ablation", loc="left", pad=10)
+
+    save_fig(fig, "fig5_flow_matching_mechanics_ablation")
+
+
+def main():
+    global D, FIG_DIR
+    ap = argparse.ArgumentParser(description="Generate publication-grade figures (2- or 3-generator compatible).")
+    ap.add_argument("--audit-json", type=str, default=str(DEFAULT_JSON))
+    ap.add_argument("--out-dir", type=str, default=str(DEFAULT_FIG_DIR))
+    args = ap.parse_args()
+
+    FIG_DIR = Path(args.out_dir)
+    FIG_DIR.mkdir(parents=True, exist_ok=True)
+    D = json.load(open(args.audit_json))
+
     make_fig1()
     make_fig2()
     make_fig3()
     make_fig4()
-    print("ALL 4 PUBLICATION-GRADE FIGURES GENERATED!")
+    make_fig5_flow_matching()
+    print(f"ALL PUBLICATION-GRADE FIGURES GENERATED -> {FIG_DIR}")
+
+
+if __name__ == "__main__":
+    main()
