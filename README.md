@@ -56,6 +56,27 @@ Both designs passed **AF2 + Boltz-2 + AF3** with `<1.7 Å` inter-model agreement
   <img src="assets/md_10ns_stable_vs_unfolding.gif" alt="10 ns Explicit Solvent MD Stability Comparison" width="92%" />
 </p>
 
+### 6. All-Atom Flow Matching Phase Transition (`t = 0.01 → 1.00`, Pure ODE Tortuosity `1.041`)
+Six milestone frames along the **NVIDIA BioNeMo `Proteina-Complexa` Pure ODE Flow Matching** trajectory (`64 aa`, emerald-to-cerulean lacquer over frosted-glass → alabaster porcelain PD-L1 with terracotta-amber hotspots), paired 1:1 with quantitative convergence curves proving **straight-line ODE transport (`Path Tortuosity = 1.041` vs. stochastic `sc 8.226`)** and the **two-stage phase transition**: backbone topology $\hat{X}_1$ locks `< 2.0 Å` early (`t = 0.54`), while sequence crystallization surges late (`t = 0.88 → 0.98`).
+
+<p align="center">
+  <img src="assets/cycles_storyboard_flowmatching_nature.png" alt="Blender Cycles 6-Frame Flow Matching Phase Transition Storyboard" width="98%" />
+</p>
+
+### 7. Flow Matching Trajectory Mechanics — Live Pure-ODE `Xt` vs. One-Step Clean Prediction `X̂₁(Xt)`
+Left shows the live ODE flow state $X_t$ gliding straight from isotropic Gaussian noise (`t = 0.01`) onto the PD-L1 hotspot pocket (`t = 1.00`); right shows the model's one-step clean prediction $\hat{X}_1(X_t)$ locking onto the docked fold early (`0.90 Å` at `t = 0.68`) before full-atom sidechain crystallization completes (`100%`). ([Download HD MP4](assets/cycles_flow_Xt_vs_X1hat.mp4))
+
+<p align="center">
+  <img src="assets/cycles_flow_Xt_vs_X1hat.gif" alt="Blender Cycles Flow Matching Dual Xt vs X1hat Animation" width="96%" />
+</p>
+
+### 8. Flow Matching 360° Orthogonal Audit — `#8 fm_self_bb07` (`1.11 Å` / `#1 MD 1.23 Å`) vs. `fm_self_bb40` (`21.09 Å` Boltz-2 Optimism Trap)
+True 1:1 3D 360° turntable comparing **AlphaFold 3 (Emerald Jade)** against **Boltz-2 (Burnished Gold)** on Flow Matching candidates: `#8 fm_self_bb07` locks into **`1.11 Å` cross-model agreement** and goes on to set the **#1 lowest 10 ns MD Pose RMSD (`1.23 Å`) and #1 highest `f_nat` (`90.7%`) across all 12 complexes** (left), whereas Boltz-2's #1 FM candidate `fm_self_bb40` (`B2 ipSAE = 0.864`) collapses in AF3 (`ipSAE = 0.095`, **`21.09 Å` pose-flip**, right) and is immediately intercepted. ([Download HD MP4](assets/cycles_flow_orthogonal_360.mp4))
+
+<p align="center">
+  <img src="assets/cycles_flow_orthogonal_360.gif" alt="Blender Cycles Flow Matching 360° Orthogonal Audit Consensus vs Boltz-2 Optimism Trap" width="96%" />
+</p>
+
 ---
 
 ## Six Key Scientific & Engineering Findings
@@ -76,12 +97,12 @@ Both designs passed **AF2 + Boltz-2 + AF3** with `<1.7 Å` inter-model agreement
 ```mermaid
 flowchart LR
     T["Target: PD-L1 4ZQK A18-132<br/>Hotspots: A54, A56, A115<br/>Cys40-Cys114 Disulfide Intact"] --> S1A["Stage 1A: RFdiffusion<br/>50 BBs x 4 SolubleMPNN<br/>= 200 Seqs (~3 CU L4)"]
-    T --> S1B["Stage 1B: BindCraft<br/>33 Trajs / 155 MPNN<br/>-> 18 Accepted (~35 CU A100)"]
+    T --> S1B["Stage 1B: BindCraft<br/>33 Trajs / 155 MPNN<br/>→ 18 Accepted (~35 CU A100)"]
     T --> S1C["Stage 1C: Proteina-Complexa Flow<br/>50 Self + 100 MPNN Ablation<br/>= 150 Seqs (~0.98 CU A100)"]
     S1A -->|"AF2 Top 25"| S2A["Stage 2A: Boltz-2 (n=68)<br/>Target Full MSA + Diffusion<br/>Exact Dunbrack ipSAE_min"]
     S1B -->|"All 18 Accepted"| S2A
     S1C -->|"Top 25 0-Cys Self"| S2A
-    S2A -->|"Balanced Top 23 (8 RFD + 7 BC + 8 FM)"| S2B["Stage 2B: AlphaFold3 (n=23)<br/>Dunbrack ipSAE_min<br/>+ AF3<->Boltz-2 3D Pose RMSD"]
+    S2A -->|"Balanced Top 23 (8 RFD + 7 BC + 8 FM)"| S2B["Stage 2B: AlphaFold3 (n=23)<br/>Dunbrack ipSAE_min<br/>+ AF3 ↔ Boltz-2 3D Pose RMSD"]
     S2B -->|"Balanced Top 12 (4 RFD + 4 BC + 4 FM)"| S3["Stage 3: OpenMM 8+ MD<br/>12 x 10 ns Explicit TIP3P<br/>PBC Unwrap + Contact Barcodes"]
     S3 -->|"11/12 Stable, 1 Unfolding Caught"| FIN["Tier-1 Wet-Lab Shortlist<br/>6 Diverse 3-Paradigm Leads<br/>(2 RFD + 3 BC + 1 Pareto FM)"]
 ```
@@ -117,16 +138,18 @@ flowchart LR
 
 ---
 
-## 4K Ray-Traced Champion Structures (`#1 RFdiffusion` vs. `#1 BindCraft`)
+## 4K Ray-Traced Three-Paradigm Champions (`#1 RFdiffusion` · `#1 BindCraft` · `#1 Flow Matching MD`)
 
 <table>
   <tr>
-    <td width="50%"><img src="assets/hero_rank1_rfd_bb49_seq1_4K.png" alt="Rank #1 rfd_bb49_seq1 4K Render" /></td>
-    <td width="50%"><img src="assets/hero_rank3_bc_l61_s608649_4K.png" alt="Rank #3 bc_l61_s608649_mpnn1 4K Render" /></td>
+    <td width="33%"><img src="assets/hero_rank1_rfd_bb49_seq1_4K.png" alt="Rank #1 rfd_bb49_seq1 4K Render" /></td>
+    <td width="33%"><img src="assets/hero_rank3_bc_l61_s608649_4K.png" alt="Rank #3 bc_l61_s608649_mpnn1 4K Render" /></td>
+    <td width="33%"><img src="assets/hero_rank8_fm_self_bb07_4K.png" alt="Rank #8 fm_self_bb07 4K Render" /></td>
   </tr>
   <tr>
     <td align="center"><b>#1 Overall (RFdiffusion) · <code>rfd_bb49_seq1</code></b><br/>Score 92.38 · AF3↔B2 <b>0.70 Å</b> · MD <b>1.70 Å</b> · BSA <b>1002 Å²</b></td>
-    <td align="center"><b>#3 Overall / #1 BindCraft · <code>bc_l61_s608649_mpnn1</code></b><br/>Score 86.23 · MD <b>1.60 Å</b> · <b>f<sub>nat</sub> 88.3%</b> · <b>13.5 H-bonds/frame</b></td>
+    <td align="center"><b>#3 Overall / #1 BindCraft · <code>bc_l61_s608649</code></b><br/>Score 86.23 · MD <b>1.60 Å</b> · <b>f<sub>nat</sub> 88.3%</b> · <b>13.5 H-bonds</b></td>
+    <td align="center"><b>#8 Pareto (Flow Matching) · <code>fm_self_bb07</code></b><br/><b>#1 MD 1.23 Å</b> · <b>#1 f<sub>nat</sub> 90.7%</b> · Ala <b>10.9%</b> · <b>~0.98 CU</b></td>
   </tr>
 </table>
 
