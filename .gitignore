@@ -5,3 +5,5 @@ __pycache__/
 *.dcd
 *.log
 *.mp4
+!assets/*.mp4
+!docs/assets/*.mp4
