@@ -1,0 +1,23 @@
+{
+  "timestamp_utc": "2026-12-26T07:25:54.305443Z",
+  "model": "NVIDIA-BioNeMo/Proteina-Complexa (Partially Latent Flow Matching)",
+  "gpu_name": "NVIDIA A100-SXM4-80GB",
+  "peak_vram_gib": 2.47,
+  "model_load_time_s": 16.14,
+  "sampling_mode": "sc",
+  "sc_scale_noise": 0.1,
+  "nsteps": 400,
+  "batch_size": 4,
+  "n_total_generated": 50,
+  "n_newly_generated_this_run": 46,
+  "total_gen_wall_s_this_run": 232.06,
+  "mean_sec_per_sample": 5.04,
+  "est_50_designs_gpu_hours": 0.074,
+  "est_50_designs_colab_cu": 0.98,
+  "natural_cys_containing_pct": 22.0,
+  "zero_cys_count": 39,
+  "mean_ala_pct": 12.0,
+  "mean_gravy": -0.38,
+  "mean_raw_inter_clashes_2A": 1.0,
+  "hotspot_all3_under_6A_pct": 100.0
+}

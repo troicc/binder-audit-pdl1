@@ -232,7 +232,7 @@ def analyze_md_trajectory(design_id: str):
     # Subsample 200 frames (every 5th frame = 50 ps) for full all-pair contact matrix, fast & exact!
     stride = max(1, traj_on_target.n_frames // 200)
     t_sub = traj_on_target[::stride]
-    dists_nm, pair_arr = md.compute_contacts(t_sub, contacts=pairs, scheme="closest-heavy")
+    dists_nm, pair_arr = md.compute_contacts(t_sub, contacts=pairs, scheme="closest-heavy", periodic=False)
     dists_A = dists_nm * 10.0  # shape (n_sub, n_t * n_b)
     dists_3d = dists_A.reshape(t_sub.n_frames, n_t, n_b)
 
@@ -352,6 +352,13 @@ def analyze_md_trajectory(design_id: str):
     return summary, timeseries
 
 
+def _analyze_md_worker(args_tuple):
+    global MD_DIR
+    did, md_dir_str = args_tuple
+    MD_DIR = Path(md_dir_str)
+    return analyze_md_trajectory(did)
+
+
 def main():
     global BASE, B2_DIR, AF3_DIR, MD_DIR, OUT_DIR
     ap = argparse.ArgumentParser(description="End-to-end multi-generator binder audit (RFD / BindCraft / Flow Matching).")
@@ -464,7 +471,15 @@ def main():
             pae_mat = npz["pae"] if "pae" in npz else npz[npz.files[0]]
             ips = compute_dunbrack_ipsae(pae_mat, TARGET_LEN, pae_cutoff=10.0)
         else:
-            ips = {k: np.nan for k in ("ipsae_ab", "ipsae_ba", "ipsae_min", "ipsae_max", "min_inter_pae", "mean_inter_pae")}
+            pre_ipsae = float(row["boltz_ipsae_min"]) if "boltz_ipsae_min" in row and pd.notna(row["boltz_ipsae_min"]) else np.nan
+            ips = {
+                "ipsae_ab": np.nan,
+                "ipsae_ba": np.nan,
+                "ipsae_min": pre_ipsae,
+                "ipsae_max": np.nan,
+                "min_inter_pae": np.nan,
+                "mean_inter_pae": np.nan,
+            }
 
         pa = ProteinAnalysis(seq)
         b2_rows.append({
@@ -528,7 +543,13 @@ def main():
 
     pose_rmsds = []
     for _, row in merged15.iterrows():
-        af3_cif = Path(row["cif_path"])
+        af3_cif = Path(str(row.get("cif_path", "")))
+        if not af3_cif.exists():
+            fdir = AF3_DIR / str(row.get("folder", row["design_id"]))
+            hits = list(fdir.glob("*_model_0.cif")) if fdir.exists() else []
+            if not hits:
+                hits = list((AF3_DIR / f"fold_{str(row.get('folder', row['design_id'])).lower()}").glob("*_model_0.cif"))
+            af3_cif = hits[0] if hits else af3_cif
         b2_cif = Path(row["boltz_cif"]) if isinstance(row["boltz_cif"], str) and row["boltz_cif"] else None
         if af3_cif.exists() and b2_cif and b2_cif.exists():
             a1, b1 = extract_ca_coords_cif(af3_cif)
@@ -550,11 +571,14 @@ def main():
     md_design_ids = sorted([p.name.replace("_protein.dcd", "") for p in MD_DIR.glob("*_protein.dcd")])
     md_summaries = []
     md_timeseries = {}
-    for did in md_design_ids:
-        print(f"  Analyzing MD trajectory: {did} ...")
-        s, ts = analyze_md_trajectory(did)
-        md_summaries.append(s)
-        md_timeseries[did] = ts
+    from concurrent.futures import ProcessPoolExecutor
+    n_workers = min(4, max(1, len(md_design_ids)))
+    print(f"  Analyzing {len(md_design_ids)} MD trajectories across {n_workers} workers...", flush=True)
+    with ProcessPoolExecutor(max_workers=n_workers) as ex:
+        for did, (s, ts) in zip(md_design_ids, ex.map(_analyze_md_worker, [(did, str(MD_DIR)) for did in md_design_ids])):
+            print(f"    [OK] {did}: pose_RMSD={s['pose_rmsd_last5ns_mean_A']}A, f_nat={s['fnat_last5ns_mean']}, hot={s['hotspot_mean_occ_pct']}%", flush=True)
+            md_summaries.append(s)
+            md_timeseries[did] = ts
 
     md_df = pd.DataFrame(md_summaries)
     # Merge MD with full Stage 1-2 consensus metrics
