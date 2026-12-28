@@ -618,18 +618,22 @@ def main():
     master8["score_dev_15"] = pillar_dev.round(2)
     master8["audit_composite_score"] = (pillar_struct + pillar_md_stab + pillar_iface + pillar_dev).round(2)
 
-    # Exact Pareto Frontier on 4 core objectives
+    # Exact Pareto Frontier on 4 core objectives (gated on physical fold stability Fold RMSD <= 2.5 A)
     objs = np.column_stack([
         master8["af3_ipsae_min"].values,
         -master8["pose_rmsd_last5ns_mean_A"].values,
         master8["fnat_last5ns_mean"].values,
         master8["hotspot_mean_occ_pct"].values,
     ])
+    fold_ok = master8["binder_fold_rmsd_last5ns_A"].values <= 2.5
     is_pareto = []
     for i in range(len(objs)):
+        if not fold_ok[i]:
+            is_pareto.append(False)
+            continue
         dominated = False
         for j in range(len(objs)):
-            if i == j:
+            if i == j or not fold_ok[j]:
                 continue
             if np.all(objs[j] >= objs[i]) and np.any(objs[j] > objs[i]):
                 dominated = True

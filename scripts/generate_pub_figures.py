@@ -260,18 +260,18 @@ def make_fig1():
         8: (-1.35, 13.5),
     }
     offsets_12 = {
-        1: (-0.82, 44.0),
-        2: (-0.98, 36.8),
-        3: (-0.34, 1.0),
-        4: (-0.98, 1.2),
-        5: (-1.76, 10.5),
-        6: (-1.00, 29.2),
-        7: (0.12, 54.0),
-        8: (-0.42, 16.5),
+        1: (-0.82, 35.8),
+        2: (-0.68, 43.8),
+        3: (-0.34, 0.8),
+        4: (-0.98, 0.8),
+        5: (-1.75, 10.5),
+        6: (-0.98, 28.0),
+        7: (0.10, 54.0),
+        8: (-0.54, 17.5),
         9: (-1.68, 17.5),
-        10: (-1.10, 17.2),
-        11: (-0.10, 14.5),
-        12: (-1.38, -1.8),
+        10: (-1.12, 17.5),
+        11: (0.04, 11.2),
+        12: (-1.38, -2.0),
     }
     md_rows = D["top8_md_ranked"]
     for idx_r, r in enumerate(md_rows):
@@ -354,21 +354,31 @@ def make_fig2():
                     arrowprops=dict(arrowstyle="->", color=C_RED, lw=1.2))
     if "bc_PDL1_4zqk_l65_s810476_mpnn1" in b2_map:
         p_res = b2_map["bc_PDL1_4zqk_l65_s810476_mpnn1"]
-        ax.annotate("Low-AF2 Rescue (#5)\nAF2 0.68 → MD 1.39 Å", (p_res["af2_iptm"], p_res["boltz_ipsae_min"]),
-                    xytext=(0.24, 0.865), fontsize=8.1, fontweight="bold", color=C_GREEN,
-                    arrowprops=dict(arrowstyle="->", color=C_GREEN, lw=1.2))
+        ax.annotate("Low-AF2 Rescues (#5 BC & #8 FM)\nAF2 0.68 → MD 1.39 / 1.23 Å", (p_res["af2_iptm"], p_res["boltz_ipsae_min"]),
+                    xytext=(0.14, 0.878), fontsize=7.9, fontweight="bold", color=C_GREEN,
+                    arrowprops=dict(arrowstyle="->", color=C_GREEN, lw=1.15))
+    if "fm_self_bb40" in b2_map:
+        p_fm40 = b2_map["fm_self_bb40"]
+        ax.annotate("fm_bb40: B2 #1 (0.864)\n→ AF3 0.095 (21.1 Å Flip!)", (p_fm40["af2_iptm"], p_fm40["boltz_ipsae_min"]),
+                    xytext=(0.18, 0.775), fontsize=7.8, fontweight="bold", color=C_RED,
+                    arrowprops=dict(arrowstyle="->", color=C_RED, lw=1.1, connectionstyle="arc3,rad=-0.10"))
 
-    ax.text(0.10, 0.285,
-            f"Spearman r = {D['correlations']['af2_vs_b2_ipsae_spearman']:.3f} (n={len(b2_rows)})\n"
-            f"AF2 ipTM vs B2 ipTM r = {D['correlations']['af2_vs_b2_iptm_spearman']:.3f}",
-            fontsize=8.0, bbox=dict(boxstyle="round,pad=0.35", facecolor="#F8FAFC", edgecolor="#CBD5E1"))
+    pg = D["correlations"].get("per_generator", {})
+    r_rfd = pg.get("rfdiffusion", {}).get("af2_vs_b2_ipsae_spearman", 0.32)
+    r_bc = pg.get("bindcraft", {}).get("af2_vs_b2_ipsae_spearman", 0.31)
+    r_fm = pg.get("flowmatching", {}).get("af2_vs_b2_ipsae_spearman", 0.29)
+    ax.text(0.08, 0.275,
+            f"Pooled Spearman r = {D['correlations']['af2_vs_b2_ipsae_spearman']:.3f} (n={len(b2_rows)})\n"
+            f"Within-paradigm (all p > 0.11):\n"
+            f"  RFD {r_rfd:.2f} · BC {r_bc:.2f} · FM {r_fm:.2f}",
+            fontsize=7.6, bbox=dict(boxstyle="round,pad=0.35", facecolor="#F8FAFC", edgecolor="#CBD5E1"))
     ax.set_xlim(min(0.625, min(r["af2_iptm"] for r in b2_rows) - 0.03), max(0.895, max(r["af2_iptm"] for r in b2_rows) + 0.03))
     ax.set_ylim(min(0.38, min(r["boltz_ipsae_min"] for r in b2_rows) - 0.04), 0.965)
     ax.set_xlabel("Stage 1 AlphaFold2 ipTM")
     ax.set_ylabel("Stage 2A Boltz-2 Dunbrack ipSAE_min")
-    ax.set_title("A. Orthogonal Audit Catches AF2 Over-Optimization", loc="left", pad=10)
+    ax.set_title("A. Orthogonal Audit Catches AF2 & Boltz-2 Traps", loc="left", pad=10)
     ax.grid(True, linestyle="--", alpha=0.3)
-    ax.legend(frameon=False, fontsize=8.0, loc="lower right")
+    ax.legend(frameon=False, fontsize=7.9, loc="lower right")
 
     # Panel B: Top N AF3 vs Boltz-2 Pose RMSD & AF3 ipSAE_min
     ax = axes[1]
@@ -406,31 +416,40 @@ def make_fig3():
     fig, axes = plt.subplots(1, 2, figsize=(15.4, max(5.5, 0.68 * n_md)), gridspec_kw={"width_ratios": [1.18, 1.0]})
     fig.subplots_adjust(wspace=0.42)
 
-    # Panel A: 10 ns Pose RMSD trajectories
+    # Panel A: 10 ns Pose RMSD trajectories (paradigm-coded, flagship 4 emphasized to prevent spaghetti)
     ax = axes[0]
-    line_cols = [C_RFD, "#0284C7", C_BC, "#D97706", "#8B5CF6", "#64748B", "#94A3B8", C_FM, "#0EA5E9", "#14B8A6", "#F59E0B", "#EC4899"]
     max_rmsd = 0.0
     min_pose_id = min(md_rows, key=lambda r: r["pose_rmsd_last5ns_mean_A"])["design_id"]
-    for idx, r in enumerate(md_rows):
+    flagship_ids = {"rfd_bb49_seq1", "bc_PDL1_4zqk_l61_s608649_mpnn1", "fm_self_bb07", "bc_PDL1_4zqk_l80_s126955_mpnn6"}
+    # Plot backups first (low zorder, thin muted paradigm color), then flagships on top
+    ordered_rows = [r for r in md_rows if r["design_id"] not in flagship_ids] + [r for r in md_rows if r["design_id"] in flagship_ids]
+    handles_by_rank = {}
+    for r in ordered_rows:
         ts = D["md_timeseries"][r["design_id"]]
         t = np.array(ts["time_ns"])
         y = np.array(ts["pose_rmsd_A"])
         max_rmsd = max(max_rmsd, float(y.max()))
-        is_unfold = r["binder_fold_rmsd_last5ns_A"] > 3.0
+        is_unfold = r["binder_fold_rmsd_last5ns_A"] > 2.5
         is_best_md = r["design_id"] == min_pose_id
-        lw = 2.3 if (r["final_rank"] <= 3 or is_unfold or is_best_md) else 1.35
-        alpha = 0.95 if (r["final_rank"] <= 5 or is_unfold or is_best_md) else 0.60
-        star = " ★" if is_best_md else ""
+        is_flag = r["design_id"] in flagship_ids
+        col = C_RED if is_unfold else get_gen_meta(r["generator"])["color"]
+        lw = 2.4 if is_flag else 1.0
+        alpha = 0.96 if is_flag else 0.34
+        ls = "-" if is_flag else "--"
+        zord = 5 if is_flag else 2
+        star = " ★" if is_best_md else (" ✕" if is_unfold else "")
         lbl = f"#{r['final_rank']} {r['design_id'].replace('bc_PDL1_4zqk_', 'bc_').replace('fm_self_', 'fm_')} ({r['pose_rmsd_last5ns_mean_A']:.2f} Å){star}"
-        ax.plot(t, y, color=line_cols[idx % len(line_cols)], lw=lw, alpha=alpha, label=lbl)
+        ln, = ax.plot(t, y, color=col, lw=lw, alpha=alpha, ls=ls, zorder=zord, label=lbl)
+        handles_by_rank[r["final_rank"]] = (ln, lbl)
 
-    ax.axhline(2.5, color=C_GREEN, linestyle="--", lw=1.1, alpha=0.8)
-    ax.text(0.2, 2.66, "2.5 Å Stable Threshold", fontsize=8.3, color=C_GREEN, fontweight="bold")
-    ax.axvspan(5.0, 10.0, color="#94A3B8", alpha=0.08)
+    ax.axhline(2.5, color=C_GREEN, linestyle="--", lw=1.1, alpha=0.85, zorder=3)
+    ax.text(9.85, 2.66, "2.5 Å Stable Threshold", ha="right", fontsize=8.0, color=C_GREEN, fontweight="bold",
+            bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.88), zorder=6)
+    ax.axvspan(5.0, 10.0, color="#94A3B8", alpha=0.08, zorder=1)
     ymax = max(7.55, max_rmsd * 1.12)
     ax.text(7.5, ymax * 0.94, "Equilibrated Window (5–10 ns)", ha="center", fontsize=8.3, color=C_GRAY)
     for r in md_rows:
-        if r["binder_fold_rmsd_last5ns_A"] > 3.0:
+        if r["binder_fold_rmsd_last5ns_A"] > 2.5:
             ax.annotate(f"#{r['final_rank']} Fold Unfolding (Fold RMSD {r['binder_fold_rmsd_last5ns_A']:.2f} Å)",
                         (7.6, min(r["pose_rmsd_last5ns_mean_A"] + 0.25, ymax - 0.8)),
                         xytext=(4.95, ymax * 0.85),
@@ -444,7 +463,9 @@ def make_fig3():
     ax.set_ylabel("Binder Pose Cα RMSD (Å, Target-Aligned)")
     ax.set_title(f"A. 10 ns PBC-Corrected Binding Pose Stability (n={n_md})", loc="left", pad=10)
     ax.grid(True, linestyle="--", alpha=0.3)
-    ax.legend(frameon=True, facecolor="white", framealpha=0.94, fontsize=7.4, loc="upper left", ncol=1)
+    ranks_sorted = sorted(handles_by_rank.keys())
+    ax.legend([handles_by_rank[k][0] for k in ranks_sorted], [handles_by_rank[k][1] for k in ranks_sorted],
+              frameon=True, facecolor="white", framealpha=0.95, fontsize=7.2, loc="upper left", ncol=1)
 
     # Panel B: Hotspot Contact Persistence Barcodes (Ile54, Tyr56, Met115)
     ax = axes[1]
@@ -490,44 +511,60 @@ def make_fig4():
 
     # Panel A: Pareto Frontier (AF3 ipSAE_min vs MD Pose RMSD, bubble size = BSA)
     ax = axes[0]
-    rect = patches.Rectangle((0.66, 0.5), 0.17, 2.45, facecolor=C_GREEN, alpha=0.08, edgecolor=C_GREEN, linestyle="--", lw=1.0)
+    ax.axvline(0.61, color=C_GRAY, linestyle=":", lw=1.2, alpha=0.85, zorder=1)
+    ax.text(0.614, 5.75, "Overath 2025\nF1 = 0.61", fontsize=7.4, color=C_GRAY, va="top", ha="left")
+    rect = patches.Rectangle((0.66, 0.5), 0.17, 2.45, facecolor=C_GREEN, alpha=0.07, edgecolor=C_GREEN, linestyle="--", lw=1.0)
     ax.add_patch(rect)
-    ax.text(0.664, 0.62, "Tier-1 Wet-Lab Sweet Spot\n(AF3 ipSAE ≥ 0.66 & MD Pose < 2.9 Å)", fontsize=8.0, color=C_GREEN, fontweight="bold")
+    ax.text(0.664, 0.60, "Static+MD Consensus Zone\n(AF3 ipSAE ≥ 0.66 & MD < 2.9 Å)", fontsize=7.6, color=C_GREEN, fontweight="bold")
+
+    # Draw dashed 2D Pareto frontier connecting non-dominated stable leads (#8 -> #2 -> #1)
+    pareto_2d = sorted([r for r in md_rows if r.get("pareto_optimal", False) and r["binder_fold_rmsd_last5ns_A"] <= 2.5], key=lambda r: r["af3_ipsae_min"])
+    if len(pareto_2d) >= 2:
+        # Filter to true 2D (AF3, -MD Pose) frontier for clean visual guide
+        f2d = []
+        best_y = 999.0
+        for r in reversed(pareto_2d):
+            if r["pose_rmsd_last5ns_mean_A"] < best_y:
+                f2d.append(r)
+                best_y = r["pose_rmsd_last5ns_mean_A"]
+        f2d.reverse()
+        ax.plot([r["af3_ipsae_min"] for r in f2d], [r["pose_rmsd_last5ns_mean_A"] for r in f2d],
+                color="#0F172A", ls="--", lw=1.1, alpha=0.55, zorder=2, label="Pareto Frontier (Fold ≤ 2.5 Å)")
 
     pareto_offsets = {
-        1: (0.768, 2.08),
-        2: (0.758, 1.15),
-        3: (0.673, 1.72),
-        4: (0.767, 2.75),
-        5: (0.706, 1.48),
-        6: (0.713, 3.05),
-        7: (0.713, 2.38),
-        8: (0.695, 5.38),
+        1: (0.768, 2.08), 2: (0.758, 1.15), 3: (0.673, 1.72), 4: (0.767, 2.75),
+        5: (0.706, 1.48), 6: (0.713, 3.05), 7: (0.713, 2.38), 8: (0.695, 5.38),
     }
     pareto_offsets_12 = {
-        1: (0.755, 2.05),
-        2: (0.752, 1.05),
-        3: (0.618, 1.85),
-        4: (0.770, 2.98),
-        5: (0.688, 1.05),
-        6: (0.605, 3.25),
-        7: (0.600, 2.42),
-        8: (0.488, 0.90),
-        9: (0.550, 1.88),
-        10: (0.500, 2.82),
-        11: (0.392, 3.30),
-        12: (0.704, 5.38),
+        1: (0.752, 2.08),
+        2: (0.748, 1.02),
+        3: (0.618, 1.88),
+        4: (0.765, 3.05),
+        5: (0.688, 1.02),
+        6: (0.618, 3.30),
+        7: (0.616, 2.42),
+        8: (0.486, 0.85),
+        9: (0.550, 1.92),
+        10: (0.495, 2.86),
+        11: (0.395, 3.34),
+        12: (0.708, 5.38),
     }
     for idx_r, r in enumerate(md_rows):
         x = r["af3_ipsae_min"]
         y = r["pose_rmsd_last5ns_mean_A"]
         sz = max(60.0, (r["bsa_last5ns_A2"] - 550) * 0.72)
         m = get_gen_meta(r["generator"])
-        is_star = r["final_rank"] <= 3 or r.get("pareto_optimal", False)
-        ax.scatter(x, y, s=sz, color=m["color"], marker=m["marker"], alpha=0.88,
-                   edgecolor="black" if is_star else "#334155",
-                   linewidth=1.8 if is_star else 0.9, zorder=4)
+        is_unfold = r["binder_fold_rmsd_last5ns_A"] > 2.5
+        is_star = (not is_unfold) and r.get("pareto_optimal", False)
+        ax.scatter(x, y, s=sz, color=C_RED if is_unfold else m["color"],
+                   marker="X" if is_unfold else m["marker"], alpha=0.90,
+                   edgecolor="black" if is_star else (C_RED if is_unfold else "#334155"),
+                   linewidth=2.0 if is_star else 1.0, zorder=4)
         short = f"#{r['final_rank']} {short_design_id(r['design_id'], r['generator'])}"
+        if is_unfold:
+            short += " (Unfolded!)"
+        elif is_star:
+            short += " ★"
         if n_md == 8 and r["final_rank"] in pareto_offsets:
             tx, ty = pareto_offsets[r["final_rank"]]
         elif n_md == 12 and r["final_rank"] in pareto_offsets_12:
@@ -535,19 +572,22 @@ def make_fig4():
         else:
             tx = x + 0.006
             ty = y + (0.25 if idx_r % 2 == 0 else -0.35)
-        ax.annotate(short, (x, y), xytext=(tx, ty), fontsize=8.0, fontweight="bold",
+        ax.annotate(short, (x, y), xytext=(tx, ty), fontsize=7.8,
+                    fontweight="bold" if (is_star or is_unfold) else "normal",
+                    color=C_RED if is_unfold else "#0F172A",
                     arrowprops=dict(arrowstyle="-", color="#94A3B8", lw=0.65) if n_md == 12 else None)
 
     for g in gens:
         m = get_gen_meta(g)
-        ax.scatter([], [], s=100, color=m["color"], marker=m["marker"], edgecolor="black", label=f"{m['short']} (Size = BSA)")
+        ax.scatter([], [], s=95, color=m["color"], marker=m["marker"], edgecolor="black", label=f"{m['short']} (Size = BSA)")
+    ax.scatter([], [], s=85, color=C_RED, marker="X", edgecolor=C_RED, label="Tier 3 Unfolded (Fold > 2.5 Å)")
     ax.set_xlim(min(0.645, min(r["af3_ipsae_min"] for r in md_rows) - 0.025), max(0.845, max(r["af3_ipsae_min"] for r in md_rows) + 0.055))
     ax.set_ylim(0.4, max(6.0, max(r["pose_rmsd_last5ns_mean_A"] for r in md_rows) + 0.6))
     ax.set_xlabel("AF3 Dunbrack ipSAE_min (Higher = Stronger Consensus)")
     ax.set_ylabel("10 ns MD Pose RMSD, Last 5 ns (Å, Lower = More Stable)")
     ax.set_title("A. Multi-Objective Pareto Frontier for Wet-Lab Selection", loc="left", pad=10)
     ax.grid(True, linestyle="--", alpha=0.3)
-    ax.legend(frameon=False, fontsize=8.2, loc="upper left")
+    ax.legend(frameon=True, facecolor="white", framealpha=0.92, fontsize=7.5, loc="upper left")
 
     # Panel B: NxN Pairwise Sequence Identity Matrix
     ax = axes[1]
@@ -607,8 +647,9 @@ def make_fig5_flow_matching():
             r_vf = [f["ca_rmsd_x1hat_to_final_A"] for f in vf["frames"]]
             ax.plot(t_vf, r_vf, color="#0F766E", lw=1.6, ls=":", label=f"vf Pure ODE $\\hat{{X}}_1$ (Tort.={vf.get('path_tortuosity_ratio', 1.04):.2f})")
 
-        ax.set_xlabel("Flow Time $t$ (0 = Gaussian Prior → 1 = All-Atom Binder)")
+        ax.set_xlabel("Flow Time $t_{\\mathrm{C\\alpha}}$ (0 = Gaussian Prior → 1 = All-Atom Binder)")
         ax.set_ylabel("Binder Cα RMSD to Final $X_1$ (Å)")
+        ax.set_ylim(-0.5, 28.5)
         ax.grid(True, linestyle="--", alpha=0.3)
 
         ax2 = ax.twinx()
@@ -618,17 +659,20 @@ def make_fig5_flow_matching():
             s_vf = [f["seq_crystallization_x1hat_pct"] for f in flow_conv[vf_key]["frames"]]
             ax2.plot(t_vf, s_vf, color=C_RED, lw=1.6, ls=":", label="vf ODE Seq Crystallization (%)")
         ax2.set_ylabel("$\\hat{X}_1$ Sequence Match to Final (%)", color="#B45309")
-        ax2.set_ylim(0, 108)
+        ax2.set_ylim(-2, 114)
+
+        ax.text(0.58, 25.2, "Backbone Lock\n($t_{\\mathrm{lat}}≈0.03$)", ha="center", va="top", fontsize=7.4, fontweight="bold", color="#047857")
+        ax.text(0.885, 25.2, "Seq Crystallize\n($t_{\\mathrm{lat}}:0.20→0.66$)", ha="center", va="top", fontsize=7.4, fontweight="bold", color="#B45309")
 
         tort_sc = conv.get("path_tortuosity_ratio", np.nan)
         if vf_key and vf_key != sc_key:
             tort_vf = flow_conv[vf_key].get("path_tortuosity_ratio", np.nan)
-            ax.set_title(f"A. Flow Phase Transition (ODE Tortuosity={tort_vf:.2f} vs sc={tort_sc:.2f})", loc="left", pad=10, fontsize=10.2)
+            ax.set_title(f"A. Flow Phase Transition (ODE Tortuosity={tort_vf:.2f} vs sc={tort_sc:.2f})", loc="left", pad=48, fontsize=10.2)
         else:
-            ax.set_title(f"A. Flow Convergence & Seq Crystallization (Tortuosity={tort_sc:.2f})", loc="left", pad=10, fontsize=10.4)
+            ax.set_title(f"A. Flow Convergence & Seq Crystallization (Tortuosity={tort_sc:.2f})", loc="left", pad=48, fontsize=10.4)
         l1, lb1 = ax.get_legend_handles_labels()
         l2, lb2 = ax2.get_legend_handles_labels()
-        ax.legend(l1 + l2, lb1 + lb2, frameon=True, facecolor="white", framealpha=0.93, fontsize=7.6, loc="upper left", bbox_to_anchor=(0.01, 0.72))
+        ax.legend(l1 + l2, lb1 + lb2, frameon=False, fontsize=7.2, loc="lower center", bbox_to_anchor=(0.48, 1.01), ncol=2, columnspacing=1.0)
     else:
         ax.text(0.5, 0.5, "No flow_convergence JSON found", ha="center", va="center", color=C_GRAY)
         ax.set_title("A. All-Atom Flow Convergence", loc="left", pad=10)

@@ -4240,7 +4240,7 @@
       "score_iface_30": 27.22,
       "score_dev_15": 13.14,
       "audit_composite_score": 66.45,
-      "pareto_optimal": true,
+      "pareto_optimal": false,
       "max_pairwise_seq_id_pct": 15.0
     }
   ],
