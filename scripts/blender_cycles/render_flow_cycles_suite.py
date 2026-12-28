@@ -71,23 +71,64 @@ def parse_pdb_chain(path, chain=None):
 
 
 def parse_traj_backbone_frames(path):
-    frames, cur = [], []
+    """Parse Flow Matching trajectory respecting partially-latent two-modality physics.
+
+    In Proteina-Complexa, `bb_ca` (CA) is an explicit Euclidean flow defined at all
+    t in [0, 1], whereas N/C/O are decoded from `local_latents` (which stay near
+    t_latent = 0 until late in the trajectory, producing unphysical 15-227 A offsets
+    when decoded prematurely). We therefore:
+      1. Always retain all 64 exact CA coordinates (`ca_atoms`).
+      2. Retain N/C/O atoms (`nco_atoms`) ONLY for residues whose decoded (N, CA, C, O)
+         frame satisfies physical covalent geometry (N-CA, CA-C, C-O, CA-O bounds).
+      3. Record consecutive CA(i)-CA(i+1) links (`ca_links`) whenever 2.9 < d < 4.6 A.
+    """
+    raw_frames, cur = [], {}
     keep_atoms = {"N", "CA", "C", "O"}
     with open(path) as f:
         for ln in f:
             if ln.startswith("ENDMDL"):
                 if cur:
-                    frames.append(cur)
-                cur = []
+                    raw_frames.append(cur)
+                cur = {}
             elif ln.startswith("ATOM") and ln[21] == "B":
                 aname = ln[12:16].strip()
                 if aname not in keep_atoms:
                     continue
                 resnum = int(ln[22:26])
                 xyz = np.array([float(ln[30:38]), float(ln[38:46]), float(ln[46:54])])
-                cur.append((resnum, aname, xyz))
+                cur.setdefault(resnum, {})[aname] = xyz
     if cur:
-        frames.append(cur)
+        raw_frames.append(cur)
+
+    frames = []
+    for res_map in raw_frames:
+        res_ids = sorted(res_map.keys())
+        ca_atoms = []
+        nco_atoms = []
+        ca_links = []
+        for r in res_ids:
+            amap = res_map[r]
+            if "CA" not in amap:
+                continue
+            ca = amap["CA"]
+            ca_atoms.append((r, "CA", ca))
+            if "N" in amap and "C" in amap and "O" in amap:
+                d_nca = float(np.linalg.norm(amap["N"] - ca))
+                d_cac = float(np.linalg.norm(amap["C"] - ca))
+                d_co = float(np.linalg.norm(amap["C"] - amap["O"]))
+                d_cao = float(np.linalg.norm(amap["O"] - ca))
+                if (1.10 < d_nca < 1.85) and (1.15 < d_cac < 1.90) and (0.95 < d_co < 1.60) and (d_cao < 2.80):
+                    nco_atoms.append((r, "N", amap["N"]))
+                    nco_atoms.append((r, "C", amap["C"]))
+                    nco_atoms.append((r, "O", amap["O"]))
+        for idx in range(len(res_ids) - 1):
+            r1, r2 = res_ids[idx], res_ids[idx + 1]
+            if r2 == r1 + 1 and "CA" in res_map[r1] and "CA" in res_map[r2]:
+                p1, p2 = res_map[r1]["CA"], res_map[r2]["CA"]
+                d = float(np.linalg.norm(p2 - p1))
+                if 2.9 < d < 4.6:
+                    ca_links.append((r1, p1, p2, d))
+        frames.append({"ca": ca_atoms, "nco": nco_atoms, "links": ca_links})
     return frames
 
 
@@ -489,28 +530,58 @@ def build_sticks_helper(scene, mat_obj_grad, n_res=64):
 def build_beads_helper(scene, mat_obj_grad, n_res=64):
     beads_col = bpy.data.collections.new("FlowBeads")
     scene.collection.children.link(beads_col)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.56)
-    bp = bpy.context.active_object
-    bpy.ops.object.shade_smooth()
-    bead_mesh = bp.data
-    bead_mesh.materials.append(mat_obj_grad)
-    bpy.data.objects.remove(bp)
 
-    def set_beads(atoms, scale=1.0):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.62)
+    bp_ca = bpy.context.active_object
+    bpy.ops.object.shade_smooth()
+    ca_mesh = bp_ca.data
+    ca_mesh.materials.append(mat_obj_grad)
+    bpy.data.objects.remove(bp_ca)
+
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.44)
+    bp_nco = bpy.context.active_object
+    bpy.ops.object.shade_smooth()
+    nco_mesh = bp_nco.data
+    nco_mesh.materials.append(mat_obj_grad)
+    bpy.data.objects.remove(bp_nco)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.22, depth=1.0)
+    bp_cyl = bpy.context.active_object
+    bpy.ops.object.shade_smooth()
+    link_mesh = bp_cyl.data
+    link_mesh.materials.append(mat_obj_grad)
+    bpy.data.objects.remove(bp_cyl)
+
+    def set_beads(frame_data, scale=1.0):
         for o in list(beads_col.objects):
             bpy.data.objects.remove(o)
-        if atoms is None or scale <= 0.01:
+        if frame_data is None or scale <= 0.01:
             return
-        for idx_a, (rnum, aname, xyz) in enumerate(atoms):
-            o = bpy.data.objects.new(f"bd_{idx_a}", bead_mesh)
+        for idx_a, (rnum, aname, xyz) in enumerate(frame_data["ca"]):
+            o = bpy.data.objects.new(f"bd_ca_{idx_a}", ca_mesh)
             o.location = Vector(xyz)
             o.scale = (scale, scale, scale)
             o.color = ramp_color((rnum - 1) / max(1.0, float(n_res - 1)))
             beads_col.objects.link(o)
+        for idx_a, (rnum, aname, xyz) in enumerate(frame_data["nco"]):
+            o = bpy.data.objects.new(f"bd_nco_{idx_a}", nco_mesh)
+            o.location = Vector(xyz)
+            o.scale = (scale, scale, scale)
+            o.color = ramp_color((rnum - 1) / max(1.0, float(n_res - 1)))
+            beads_col.objects.link(o)
+        for idx_l, (r1, p1, p2, d) in enumerate(frame_data["links"]):
+            v = p2 - p1
+            o = bpy.data.objects.new(f"bd_lnk_{idx_l}", link_mesh)
+            o.location = Vector(0.5 * (p1 + p2))
+            o.scale = (scale, scale, d * scale)
+            o.rotation_mode = "QUATERNION"
+            o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(Vector(v / d))
+            o.color = ramp_color((r1 - 0.5) / max(1.0, float(n_res - 1)))
+            beads_col.objects.link(o)
     return set_beads
 
 
-CAM_BASE_DIR = 0.78 * v_front + 0.56 * v_right + 0.24 * v_up
+CAM_BASE_DIR = 0.90 * v_front + 0.30 * v_right + 0.22 * v_up
 CAM_BASE_DIR /= np.linalg.norm(CAM_BASE_DIR)
 
 
@@ -590,27 +661,28 @@ elif mode == "storyboard":
         render_if_needed(scene, f"{out_dir}/{fn}")
 
 # ==============================================================================
-# MODE 3: DUAL FLOW MATCHING CINEMA (Live Xt vs Clean X1hat, 28 frames @ 640x560, 18 SPP)
+# MODE 3: DUAL FLOW MATCHING CINEMA (Live Xt vs Clean X1hat, 32 frames @ 656x574, 20 SPP)
 # ==============================================================================
 elif mode == "dual_flow":
+    import shutil
     out_l = f"{FRAME_DIR}/dual_xt"
     out_r = f"{FRAME_DIR}/dual_x1hat"
     os.makedirs(out_l, exist_ok=True)
     os.makedirs(out_r, exist_ok=True)
-    scene = setup_scene(520, 455, samples=14, ao_samples=4, max_bounces=3, trans_bounces=5)
-    pdl1_obj, v_coords, val_solid = build_pdl1(ao_samples=4)
+    scene = setup_scene(656, 574, samples=20, ao_samples=6, max_bounces=3, trans_bounces=5)
+    pdl1_obj, v_coords, val_solid = build_pdl1(ao_samples=6)
     mat_rib = make_nc_ribbon_material()
     mat_obj = make_obj_color_material()
     final_rib, rv = import_ribbon(f"{MESH_DIR}/flow_final_ribbon.obj", "Flow_Final_Ribbon", mat_rib, ca_ref=b_ca_flow)
-    center_adj, cam_dist = compute_framing(v_coords, rv, CAM_BASE_DIR, 520, 455, fill=0.78)
+    center_adj, cam_dist = compute_framing(v_coords, rv, CAM_BASE_DIR, 656, 574, fill=0.78)
     setup_camera_and_lights(scene, center_adj, CAM_BASE_DIR, v_up, cam_dist)
     set_sticks = build_sticks_helper(scene, mat_obj, n_res=len(b_ca_flow))
     set_beads = build_beads_helper(scene, mat_obj, n_res=len(b_ca_flow))
     xt_frames = parse_traj_backbone_frames(XT_PDB)
     x1_frames = parse_traj_backbone_frames(X1_PDB)
 
-    # 24 evenly spaced trajectory frames (0..46) + 4 final sculpted ribbon + sidechain bloom frames (24..27)
-    traj_idxs = [int(round(i * 46 / 23.0)) for i in range(24)]
+    # 26 evenly spaced trajectory frames spanning the full ODE (0..49)
+    traj_idxs = [int(round(i * 49 / 25.0)) for i in range(26)]
     for k, fidx in enumerate(traj_idxs):
         sf = 0.0 if fidx <= 5 else 0.88 * smoothstep((fidx - 5.0) / 44.0)
         val_solid.outputs[0].default_value = sf
@@ -621,16 +693,20 @@ elif mode == "dual_flow":
         set_beads(x1_frames[fidx], 1.0)
         render_if_needed(scene, f"{out_r}/f_{k:03d}.png")
 
-    # Frames 24..27: smooth crystallization into final sculpted all-atom ribbon + interface sticks
-    for m_idx in range(4):
-        k = 24 + m_idx
-        u = m_idx / 3.0
+    # Frames 26..31: smooth bead+trace dissolve -> sculpted alpha+beta ribbon + sidechain bloom
+    for m_idx in range(6):
+        k = 26 + m_idx
+        u = m_idx / 5.0
         val_solid.outputs[0].default_value = 0.88 + 0.12 * smoothstep(u)
-        set_beads(None)
+        bead_sc = max(0.0, 1.0 - m_idx / 3.0)
+        set_beads(xt_frames[49] if bead_sc > 0.01 else None, bead_sc)
         final_rib.hide_render = False
-        set_sticks(b_atoms_flow, smoothstep(u))
-        render_if_needed(scene, f"{out_l}/f_{k:03d}.png")
-        render_if_needed(scene, f"{out_r}/f_{k:03d}.png")
+        st_sc = smoothstep((m_idx - 2.0) / 3.0) if m_idx >= 2 else 0.0
+        set_sticks(b_atoms_flow if st_sc > 0.01 else None, st_sc)
+        lp = f"{out_l}/f_{k:03d}.png"
+        rp = f"{out_r}/f_{k:03d}.png"
+        render_if_needed(scene, lp)
+        shutil.copyfile(lp, rp)
 
 # ==============================================================================
 # MODE 4: FLOW MATCHING 360° ORTHOGONAL AUDIT (30 frames x 2 @ 500x450, 14 SPP)

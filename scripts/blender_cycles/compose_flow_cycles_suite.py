@@ -29,8 +29,8 @@ def load_font(paths, size):
 
 
 SERIF = lambda s: load_font([
-    "/usr/share/fonts/truetype/ibm-plex/IBMPlexSerif-Regular.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+    "/usr/share/fonts/truetype/ibm-plex/IBMPlexSerif-Regular.ttf",
 ], s)
 SANS_M = lambda s: load_font([
     "/usr/share/fonts/opentype/inter/Inter-Medium.otf",
@@ -41,8 +41,8 @@ SANS_R = lambda s: load_font([
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 ], s)
 MONO = lambda s: load_font([
-    "/usr/share/fonts/truetype/ibm-plex/IBMPlexMono-Regular.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    "/usr/share/fonts/truetype/ibm-plex/IBMPlexMono-Regular.ttf",
 ], s)
 
 
@@ -141,7 +141,7 @@ def compose_storyboard():
         ("fm_sb_2.png", "03", "t = 0.68", 12, "Backbone Lock (X̂₁ 0.90 Å)"),
         ("fm_sb_3.png", "04", "t = 0.82", 18, "Pocket Packing · Seq 36%"),
         ("fm_sb_4.png", "05", "t = 0.90", 24, "Seq Crystallizing (62.5%)"),
-        ("fm_sb_5.png", "06", "t = 1.00", 49, "All-Atom Complex (100%)"),
+        ("fm_sb_5.png", "06", "t = 1.00", 49, "All-Atom α+β Complex (100%)"),
     ]
     GAP = 20
     PW = (W - 2 * PAD_X - 5 * GAP) // 6
@@ -261,20 +261,23 @@ def compose_dual_flow():
     vf = json.load(open(VF_JSON))["frames"]
     comp_dir = f"{FRAMES}/dual_flow_comp"
     os.makedirs(comp_dir, exist_ok=True)
+    for fn in os.listdir(comp_dir):
+        if fn.startswith("c_") and fn.endswith(".png"):
+            os.remove(os.path.join(comp_dir, fn))
     W, H = 1440, 810
     PAD_X = 46
     f_serif, f_sm, f_sr, f_m, f_ms = SERIF(26), SANS_M(16), SANS_R(14), MONO(14), MONO(12)
 
-    traj_idxs = [int(round(i * 46 / 23.0)) for i in range(24)]
+    traj_idxs = [int(round(i * 49 / 25.0)) for i in range(26)]
     seq = []
     for _ in range(3):
         seq.append(("traj", 0, 0, 0.0))
     for k, fidx in enumerate(traj_idxs):
-        seq.append(("traj", k, fidx, (k + 1) / 28.0))
-    for m in range(4):
-        seq.append(("final", 24 + m, 49, (25 + m) / 28.0))
-    for _ in range(7):
-        seq.append(("final", 27, 49, 1.0))
+        seq.append(("traj", k, fidx, (k + 1) / 32.0))
+    for m in range(6):
+        seq.append(("final", 26 + m, 49, (27 + m) / 32.0))
+    for _ in range(8):
+        seq.append(("final", 31, 49, 1.0))
 
     PW, PH = 656, 574
     L_X0, R_X0, MID_X, TOP_Y = PAD_X, W - PAD_X - PW, W // 2, 144
@@ -290,7 +293,7 @@ def compose_dual_flow():
         draw = ImageDraw.Draw(canvas)
         draw.text((PAD_X, 24), "Flow Matching Trajectory Mechanics  ·  Live Xₜ vs. Predicted X̂₁", font=f_serif, fill=INK)
         draw.text((PAD_X, 60), "Pure ODE straight-line transport (Path Tortuosity = 1.041) compared with neural one-step clean target prediction X̂₁(Xₜ)", font=f_sr, fill=MUTED)
-        rtag = f"FLOW t = {t_ca:.2f}  ·  SEQ {sq_p:4.0f}%" if kind == "traj" else "t = 1.00  ·  ALL-ATOM CRYSTALLIZED"
+        rtag = f"FLOW t = {t_ca:.2f}  ·  SEQ {sq_p:4.0f}%" if kind == "traj" else "t = 1.00  ·  ALL-ATOM α+β COMPLEX"
         draw.text((W - PAD_X - draw.textlength(rtag, font=f_m), 34), rtag, font=f_m, fill=EMERALD if kind == "final" else INK)
         draw.line([(PAD_X, 90), (W - PAD_X, 90)], fill=RULE, width=1)
 
